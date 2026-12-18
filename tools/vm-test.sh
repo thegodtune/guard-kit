@@ -8,6 +8,8 @@
 #                     everything comes from the bundle (tools/build-bundle.sh)
 #     networkmanager  NetworkManager installed and managing DNS, online
 #     resolved        systemd-resolved managing DNS, online
+#     release         the published release, installed the way a stranger
+#                     would: the one-line get.sh, nothing copied in
 #
 # Needs qemu-system-x86, qemu-utils, genisoimage and /dev/kvm. Logs go to vm-logs/.
 set -euo pipefail
@@ -88,6 +90,17 @@ boot
 for i in $(seq 1 120); do ssh_ test -f /var/lib/cloud/ready-for-test && break; sleep 5; done
 ssh_ 'cat /etc/os-release | grep PRETTY; python3 -V; readlink -f /etc/resolv.conf; systemctl is-active NetworkManager systemd-resolved 2>/dev/null | tr "\n" " "' | tee "$LOGS/vm-info.txt"
 
+if [ "$sc" = release ]; then
+  say "install from the published release (get.sh)"
+  set +e
+  ssh_ 'curl -fsSL https://github.com/thegodtune/guard-kit/releases/latest/download/get.sh -o get.sh && sudo SUDO_USER=tester bash get.sh --yes' > "$LOGS/install.log" 2>&1; rc=$?
+  set -e
+  grep -E 'OS: |guard-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)|OK$|FAILED$|mismatch' "$LOGS/install.log" || true
+  [ $rc = 0 ] && pass "get.sh install exit 0" || fail "get.sh install exit $rc"
+  grep -q ': OK$' "$LOGS/install.log" && pass "checksums verified" || fail "checksums not verified"
+  grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install.log" && pass "self-test all passed" || fail "self-test"
+  ssh_ 'sudo rm -rf ~/kit; sudo cp -r /var/cache/guard-kit/kit ~/kit; sudo chown -R tester: ~/kit'   # for the re-install below
+else
 say "copy the kit"
 git -C "$KIT" archive --format=tar HEAD > "$W/kit.tar" 2>/dev/null || tar -C "$KIT" --exclude=.git --exclude=dist --exclude=vm-work --exclude=vm-logs -cf "$W/kit.tar" .
 scp_ "$W/kit.tar" tester@127.0.0.1:/tmp/kit.tar
@@ -115,6 +128,7 @@ set -e
 grep -E 'OS: |DNS managed|the DNS manager|guard-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)' "$LOGS/install.log" || true
 [ $rc = 0 ] && pass "installer exit 0" || fail "installer exit $rc"
 grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install.log" && pass "self-test all passed" || fail "self-test"
+fi
 
 # chromium_load URL: what real Chromium (as the normal user) gets. A blocked
 # page has an empty DOM and a "Page load failed: net::ERR_..." line.
