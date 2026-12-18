@@ -31,8 +31,9 @@ Options (pass them to `get.sh` or `install.sh`):
 
 ### Offline
 
-Download from the latest release `guard-kit.tar.gz`, `SHA256SUMS` and the
-bundle for your version (`guard-kit-bundle-debian13-amd64.tar` and so on),
+Download `guard-kit.tar.gz` and `SHA256SUMS` from the latest release, and the
+bundle for your version (`guard-kit-bundle-debian13-amd64.tar` and so on) from
+the [bundles release](https://github.com/thegodtune/guard-kit/releases/tag/bundles-1),
 for example onto a USB drive. On the offline machine:
 
 ```bash
