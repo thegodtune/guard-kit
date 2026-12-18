@@ -116,18 +116,26 @@ grep -E 'OS: |DNS managed|the DNS manager|guard-kit-check:|  FAIL|^  (FAILED|deg
 [ $rc = 0 ] && pass "installer exit 0" || fail "installer exit $rc"
 grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install.log" && pass "self-test all passed" || fail "self-test"
 
+# chromium_load URL: what real Chromium (as the normal user) gets. A blocked
+# page has an empty DOM and a "Page load failed: net::ERR_..." line.
+chromium_load() { ssh_ "timeout 60 chromium --headless=new --disable-gpu --dump-dom $1 2>&1" || true; }
+blocked() { grep -q 'Page load failed: net::ERR_' <<<"$1" && ! grep -q '<body' <<<"$1"; }
+
 browser_checks() {
-  # Chromium, as the normal user, really obeying the policies and the DNS.
   local out
-  out=$(ssh_ 'timeout 60 chromium --headless=new --disable-gpu --dump-dom https://www.torproject.org/ 2>&1')
+  out=$(chromium_load https://www.torproject.org/)
   grep -q 'ERR_BLOCKED_BY_ADMINISTRATOR' <<<"$out" && pass "chromium: Tor site blocked by policy" || fail "chromium: Tor site not blocked by policy"
-  out=$(ssh_ 'timeout 60 chromium --headless=new --disable-gpu --dump-dom https://croxyproxy.com/ 2>&1')
-  grep -qE 'ERR_NAME_NOT_RESOLVED|ERR_NAME_RESOLUTION_FAILED' <<<"$out" && pass "chromium: proxy site unreachable (dns-guard)" || fail "chromium: proxy site reachable"
+  # blockaway.net is in no hosts list: only dns-guard can stop it.
+  out=$(chromium_load https://blockaway.net/)
+  blocked "$out" && grep -qE 'ERR_NAME_NOT_RESOLVED|ERR_NAME_RESOLUTION_FAILED' <<<"$out" \
+    && pass "chromium: proxy site blocked by dns-guard" || fail "chromium: proxy site reachable ($(grep -oE 'net::ERR_[A-Z_]+' <<<"$out" | head -1))"
+  out=$(chromium_load https://croxyproxy.com/)
+  blocked "$out" && pass "chromium: listed proxy site blocked" || fail "chromium: listed proxy site reachable"
   if [ "${1:-}" = online ]; then
-    out=$(ssh_ 'timeout 60 chromium --headless=new --disable-gpu --dump-dom https://example.com/ 2>&1')
+    out=$(chromium_load https://example.com/)
     grep -q 'Example Domain' <<<"$out" && pass "chromium: normal site loads" || fail "chromium: normal site doesn't load"
-    out=$(ssh_ 'timeout 60 chromium --headless=new --disable-gpu --dump-dom https://pornhub.com/ 2>&1')
-    grep -qE 'ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_REFUSED|ERR_ADDRESS_INVALID|ERR_CONNECTION_FAILED' <<<"$out" && pass "chromium: adult site unreachable" || fail "chromium: adult site reachable"
+    out=$(chromium_load https://pornhub.com/)
+    blocked "$out" && pass "chromium: adult site blocked" || fail "chromium: adult site reachable"
   fi
   ssh_ 'sudo systemctl is-active egress-guard dns-guard tor-guard nsfw-guard ExtensionGuard' | tr '\n' ' '; echo
 }
@@ -138,8 +146,13 @@ if [ "$sc" = offline ]; then browser_checks offline; else browser_checks online;
 say "reboot"
 ssh_ 'sudo systemctl reboot' || true
 sleep 15; wait_ssh; sleep 20
-ssh_ 'sudo guard-kit-check --no-notify' | tee "$LOGS/after-reboot.txt"
+ssh_ 'sudo /usr/local/sbin/guard-kit-check --no-notify' | tee "$LOGS/after-reboot.txt" || true
 grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/after-reboot.txt" && pass "all checks pass after reboot" || fail "checks after reboot"
+cyc=$(ssh_ 'sudo journalctl -b -o cat | grep -c "ordering cycle"' || true)
+[ "${cyc:-0}" = 0 ] && pass "no boot ordering cycles" || fail "boot ordering cycle ($cyc)"
+if [ "$sc" = networkmanager ]; then
+  ssh_ 'systemctl is-active --quiet NetworkManager' && pass "NetworkManager running after reboot" || fail "NetworkManager not running after reboot"
+fi
 browser_checks online   # the test's offline rule is gone after a reboot: now online
 
 say "re-run the installer on a protected machine"

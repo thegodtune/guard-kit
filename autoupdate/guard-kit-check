@@ -169,6 +169,11 @@ def checks(cfg):
                 check(f"unchanged: {live}", a is not None and a == b,
                       "missing" if b is None else "differs from the installed kit")
 
+    # A unit ordering cycle makes systemd silently skip services at boot.
+    _, cycles = run(["journalctl", "-b", "-o", "cat", "--no-pager", "-g", "ordering cycle"])
+    cyc = [l for l in cycles.splitlines() if "ordering cycle" in l]
+    check("no boot ordering cycles", not cyc, cyc[0] if cyc else "")
+
     # Filtering actually works. Network questions only when online.
     st, ips = dig("example.com", resolver())
     if is_online:

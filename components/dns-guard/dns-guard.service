@@ -1,7 +1,12 @@
 [Unit]
 Description=dns-guard: system DNS with Cloudflare Families + proxy-site block
-After=network.target
-Before=tailscaled.service NetworkManager.service
+# Listens only on 127.0.0.2, so it needs nothing but loopback: start early,
+# like systemd-resolved, before the network and before anything resolves names.
+# (Never order it after network.target and before NetworkManager: that is a
+# cycle, and systemd breaks it by not starting NetworkManager.)
+After=network-pre.target
+Before=network.target nss-lookup.target
+Wants=nss-lookup.target
 
 [Service]
 ExecStartPre=-/usr/sbin/nft -f /var/lib/dns-guard/doh-block.nft

@@ -87,7 +87,7 @@ mod_egress_guard() {
   put "$KIT/system/egress-guard.service" /etc/systemd/system/egress-guard.service
   nft -c -f /etc/egress-guard.nft
   systemctl daemon-reload
-  systemctl enable egress-guard >/dev/null 2>&1
+  systemctl reenable egress-guard >/dev/null 2>&1   # its [Install] target moved to sysinit.target
   systemctl restart egress-guard
   config_add_component egress-guard
 }
