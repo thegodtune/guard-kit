@@ -1,0 +1,154 @@
+#!/bin/bash
+# Installs the kit in a real Debian VM (KVM) and checks it end to end:
+# install, Chromium obeying the policies, a reboot, and a re-install.
+#
+#   tools/vm-test.sh VERSION SCENARIO        VERSION: 12|13|14
+#   SCENARIO:
+#     offline         plain DNS; the VM has no internet during the install, so
+#                     everything comes from the bundle (tools/build-bundle.sh)
+#     networkmanager  NetworkManager installed and managing DNS, online
+#     resolved        systemd-resolved managing DNS, online
+#
+# Needs qemu-system-x86, qemu-utils, genisoimage and /dev/kvm. Logs go to vm-logs/.
+set -euo pipefail
+KIT="$(cd "$(dirname "$0")/.." && pwd)"
+v=$1; sc=$2
+case $v in
+  12) img=https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2 ;;
+  13) img=https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2 ;;
+  14) img=https://cloud.debian.org/images/cloud/forky/daily/latest/debian-14-genericcloud-amd64-daily.qcow2 ;;
+  *) echo "unknown version $v"; exit 64 ;;
+esac
+W="$KIT/vm-work/$v-$sc"; LOGS="$KIT/vm-logs/$v-$sc"; mkdir -p "$W" "$LOGS" "$KIT/vm-work/images"
+PORT=$((2200 + v * 10 + ${#sc})); FAILS=0
+[ -w /dev/kvm ] || { echo "/dev/kvm is not available: a VM would be too slow to test with."; exit 1; }
+
+say()  { printf '\n==== %s\n' "$*"; }
+pass() { printf '  PASS %s\n' "$*"; }
+fail() { printf '  FAIL %s\n' "$*"; FAILS=$((FAILS + 1)); }
+ssh_() { ssh -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -i "$W/key" -p "$PORT" tester@127.0.0.1 "$@"; }
+scp_() { scp -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$W/key" -P "$PORT" "$@"; }
+wait_ssh() {
+  local i; for i in $(seq 1 120); do ssh_ true 2>/dev/null && return 0; sleep 5; done
+  echo "VM never came up; console log:"; tail -40 "$LOGS/console.log"; exit 1
+}
+
+say "image: Debian $v"
+base="$KIT/vm-work/images/debian-$v.qcow2"
+[ -f "$base" ] || curl -fL --retry 3 -o "$base" "$img"
+rm -f "$W/disk.qcow2"; qemu-img create -q -f qcow2 -F qcow2 -b "$base" "$W/disk.qcow2" 16G
+rm -f "$W/key" "$W/key.pub"; ssh-keygen -q -t ed25519 -N "" -f "$W/key"
+
+# cloud-init: a normal user with sudo, plus what this scenario needs.
+pkgs="chromium"
+case $sc in
+  networkmanager) pkgs="$pkgs network-manager" ;;
+  resolved) pkgs="$pkgs systemd-resolved" ;;
+esac
+case $sc in
+  networkmanager) prep='printf "[main]\ndns=default\nrc-manager=file\n" > /etc/NetworkManager/conf.d/10-dns.conf
+printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-manage.conf
+systemctl restart NetworkManager; sleep 5' ;;
+  resolved) prep='systemctl enable --now systemd-resolved
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf' ;;
+  *) prep=':' ;;
+esac
+{
+  echo "#cloud-config"
+  echo "users:"
+  echo "  - name: tester"
+  echo "    sudo: ALL=(ALL) NOPASSWD:ALL"
+  echo "    shell: /bin/bash"
+  echo "    ssh_authorized_keys: [$(cat "$W/key.pub")]"
+  echo "package_update: true"
+  echo "packages: [$(echo $pkgs | sed 's/ /, /g')]"
+  echo "write_files:"
+  echo "  - path: /root/prepare.sh"
+  echo "    permissions: '0755'"
+  echo "    content: |"
+  printf '%s\n' "$prep" "touch /var/lib/cloud/ready-for-test" | sed 's/^/      /'
+  echo "runcmd:"
+  echo "  - [bash, /root/prepare.sh]"
+} > "$W/user-data"
+printf 'instance-id: gk-%s\nlocal-hostname: gk-%s\n' "$v-$sc" "$v-$sc" > "$W/meta-data"
+genisoimage -quiet -output "$W/seed.iso" -volid cidata -joliet -rock "$W/user-data" "$W/meta-data"
+
+boot() {
+  qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 -display none -daemonize \
+    -pidfile "$W/qemu.pid" -serial "file:$LOGS/console.log" \
+    -drive "file=$W/disk.qcow2,if=virtio" -drive "file=$W/seed.iso,if=virtio,format=raw" \
+    -nic "user,model=virtio,hostfwd=tcp:127.0.0.1:$PORT-:22"
+  wait_ssh
+}
+cleanup() { [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null || true; }
+trap cleanup EXIT
+
+say "boot ($sc)"
+boot
+for i in $(seq 1 120); do ssh_ test -f /var/lib/cloud/ready-for-test && break; sleep 5; done
+ssh_ 'cat /etc/os-release | grep PRETTY; python3 -V; readlink -f /etc/resolv.conf; systemctl is-active NetworkManager systemd-resolved 2>/dev/null | tr "\n" " "' | tee "$LOGS/vm-info.txt"
+
+say "copy the kit"
+git -C "$KIT" archive --format=tar HEAD > "$W/kit.tar" 2>/dev/null || tar -C "$KIT" --exclude=.git --exclude=dist --exclude=vm-work --exclude=vm-logs -cf "$W/kit.tar" .
+scp_ "$W/kit.tar" tester@127.0.0.1:/tmp/kit.tar
+ssh_ 'mkdir -p ~/kit && tar -xf /tmp/kit.tar -C ~/kit'
+args="--yes"
+if [ "$sc" = offline ]; then
+  b="$KIT/dist/guard-kit-bundle-debian$v-amd64.tar"
+  [ -f "$b" ] || { echo "missing $b (tools/build-bundle.sh $v)"; exit 1; }
+  scp_ "$b" tester@127.0.0.1:/tmp/bundle.tar
+  ssh_ 'mkdir -p ~/usb/guard-kit-bundle-debian'"$v"'-amd64 && tar -xf /tmp/bundle.tar -C ~/usb/guard-kit-bundle-debian'"$v"'-amd64'
+  args="$args --bundle /home/tester/usb"
+  # No internet from here on, except this SSH session (to the QEMU host 10.0.2.2).
+  ssh_ 'sudo nft -f - <<NFT
+table inet test_offline {
+  chain out { type filter hook output priority -200; policy accept; ip daddr 10.0.2.2 accept; oifname "lo" accept; ip daddr != 127.0.0.0/8 drop; ip6 daddr != ::1 drop; }
+}
+NFT
+timeout 4 bash -c "</dev/tcp/1.1.1.3/53" 2>/dev/null && echo "STILL ONLINE" || echo "offline now"'
+fi
+
+say "install"
+set +e
+ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh $args" > "$LOGS/install.log" 2>&1; rc=$?
+set -e
+grep -E 'OS: |DNS managed|the DNS manager|guard-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)' "$LOGS/install.log" || true
+[ $rc = 0 ] && pass "installer exit 0" || fail "installer exit $rc"
+grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install.log" && pass "self-test all passed" || fail "self-test"
+
+browser_checks() {
+  # Chromium, as the normal user, really obeying the policies and the DNS.
+  local out
+  out=$(ssh_ 'timeout 60 chromium --headless=new --disable-gpu --dump-dom https://www.torproject.org/ 2>&1')
+  grep -q 'ERR_BLOCKED_BY_ADMINISTRATOR' <<<"$out" && pass "chromium: Tor site blocked by policy" || fail "chromium: Tor site not blocked by policy"
+  out=$(ssh_ 'timeout 60 chromium --headless=new --disable-gpu --dump-dom https://croxyproxy.com/ 2>&1')
+  grep -qE 'ERR_NAME_NOT_RESOLVED|ERR_NAME_RESOLUTION_FAILED' <<<"$out" && pass "chromium: proxy site unreachable (dns-guard)" || fail "chromium: proxy site reachable"
+  if [ "${1:-}" = online ]; then
+    out=$(ssh_ 'timeout 60 chromium --headless=new --disable-gpu --dump-dom https://example.com/ 2>&1')
+    grep -q 'Example Domain' <<<"$out" && pass "chromium: normal site loads" || fail "chromium: normal site doesn't load"
+    out=$(ssh_ 'timeout 60 chromium --headless=new --disable-gpu --dump-dom https://pornhub.com/ 2>&1')
+    grep -qE 'ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_REFUSED|ERR_ADDRESS_INVALID|ERR_CONNECTION_FAILED' <<<"$out" && pass "chromium: adult site unreachable" || fail "chromium: adult site reachable"
+  fi
+  ssh_ 'sudo systemctl is-active egress-guard dns-guard tor-guard nsfw-guard ExtensionGuard' | tr '\n' ' '; echo
+}
+
+say "browser (after install)"
+if [ "$sc" = offline ]; then browser_checks offline; else browser_checks online; fi
+
+say "reboot"
+ssh_ 'sudo systemctl reboot' || true
+sleep 15; wait_ssh; sleep 20
+ssh_ 'sudo guard-kit-check --no-notify' | tee "$LOGS/after-reboot.txt"
+grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/after-reboot.txt" && pass "all checks pass after reboot" || fail "checks after reboot"
+browser_checks online   # the test's offline rule is gone after a reboot: now online
+
+say "re-run the installer on a protected machine"
+set +e
+ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh --yes" > "$LOGS/reinstall.log" 2>&1; rc=$?
+set -e
+grep -E 'guard-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)' "$LOGS/reinstall.log" || true
+[ $rc = 0 ] && pass "re-install exit 0" || fail "re-install exit $rc"
+
+ssh_ 'sudo cat /var/lib/guard-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard' > "$LOGS/journal.txt" 2>&1 || true
+say "result: $FAILS failure(s)"
+exit $((FAILS > 0))
