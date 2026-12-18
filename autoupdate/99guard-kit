@@ -1,0 +1,2 @@
+// guard-kit: after every package operation, check the blocking setup still works.
+DPkg::Post-Invoke { "systemctl --no-block start guard-kit-check.service >/dev/null 2>&1 || true"; };

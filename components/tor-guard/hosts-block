@@ -1,0 +1,29 @@
+# >>> tor-guard
+0.0.0.0 torproject.org
+0.0.0.0 www.torproject.org
+0.0.0.0 dist.torproject.org
+0.0.0.0 archive.torproject.org
+0.0.0.0 gitlab.torproject.org
+0.0.0.0 support.torproject.org
+0.0.0.0 tb-manual.torproject.org
+0.0.0.0 community.torproject.org
+0.0.0.0 forum.torproject.org
+0.0.0.0 blog.torproject.org
+0.0.0.0 bridges.torproject.org
+0.0.0.0 check.torproject.org
+0.0.0.0 aus1.torproject.org
+0.0.0.0 aus2.torproject.org
+0.0.0.0 cdn.torproject.org
+0.0.0.0 deb.torproject.org
+0.0.0.0 tor.eff.org
+0.0.0.0 tor.calyxinstitute.org
+0.0.0.0 tor.ccc.de
+0.0.0.0 tails.net
+0.0.0.0 www.tails.net
+0.0.0.0 download.tails.net
+0.0.0.0 tails.boum.org
+0.0.0.0 whonix.org
+0.0.0.0 www.whonix.org
+0.0.0.0 download.whonix.org
+0.0.0.0 onionshare.org
+# <<< tor-guard

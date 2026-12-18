@@ -1,0 +1,8 @@
+[Unit]
+Description=dns-guard: refresh the proxy-site blocklist
+After=network-online.target dns-guard.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/dns-guard/update.py

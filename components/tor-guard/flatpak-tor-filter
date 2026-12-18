@@ -1,0 +1,34 @@
+# tor-guard: never install Tor apps or unmanaged browsers from this remote
+deny app/org.torproject.*
+deny app/com.github.micahflee.torbrowser-launcher
+deny app/org.onionshare.*
+deny app/*torbrowser*
+deny app/*TorBrowser*
+# unmanaged browsers (matches the apt pin no-unfiltered-browsers)
+deny app/com.brave.*
+deny app/org.chromium.*
+deny app/io.github.ungoogled_software.*
+deny app/com.github.Eloston.*
+deny app/org.mozilla.firefox*
+deny app/io.gitlab.librewolf*
+deny app/com.vivaldi.*
+deny app/com.google.Chrome*
+deny app/com.microsoft.Edge*
+deny app/com.opera.*
+deny app/net.mullvad.MullvadBrowser*
+deny app/one.ablaze.floorp*
+deny app/net.waterfox.*
+deny app/org.gnome.Epiphany*
+deny app/org.kde.falkon*
+deny app/org.kde.konqueror*
+deny app/org.qutebrowser.*
+deny app/io.github.zen_browser.*
+deny app/app.zen_browser.*
+deny app/ru.yandex.*
+deny app/org.midori_browser.*
+deny app/io.github.Alex313031.*
+deny app/com.github.Alex313031.*
+deny app/org.ladybird.*
+deny app/org.ecosia.*
+deny app/com.flow_browser.*
+deny app/io.github.OkuBrowser.*

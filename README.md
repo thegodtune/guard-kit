@@ -1,0 +1,116 @@
+# guard-kit
+
+Blocks pornography on a Debian machine at every layer: browsers, DNS, network,
+Tor and files on disk. It is built so that switching it off takes deliberate,
+slow effort: settings are locked, services restart themselves, the ways
+around a DNS filter (VPNs, encrypted DNS, other browsers, Tor, proxy sites)
+are closed, and there is no uninstaller.
+
+It's for your own computer, or one you look after with its user's knowledge
+(for example a child's).
+
+## Install
+
+```bash
+curl -fsSL https://github.com/thegodtune/guard-kit/releases/latest/download/get.sh -o get.sh
+sudo bash get.sh
+```
+
+`get.sh` downloads the latest release and the offline bundle for your Debian
+version, checks both against the release's `SHA256SUMS`, and runs the
+installer, which explains what it will do and asks you to type `YES`.
+
+Options (pass them to `get.sh` or `install.sh`):
+
+| Option | |
+|---|---|
+| `--with-claude` | Also install a standing request for [Claude Code](https://claude.com/claude-code), so it declines to help remove or get around the blocks (`claude/standing-request.md`). |
+| `--extension-guard-password PW` | ExtensionGuard's uninstall password. Otherwise you're asked for one; with `--yes` and no terminal it gets a random one nobody knows. Giving it to someone you trust makes it a real lock. |
+| `--yes` | Don't ask for confirmation. |
+| `--user NAME` | Who gets the desktop notifications (default: the account that ran `sudo`). |
+
+### Offline
+
+Download from the latest release `guard-kit.tar.gz`, `SHA256SUMS` and the
+bundle for your version (`guard-kit-bundle-debian13-amd64.tar` and so on),
+for example onto a USB drive. On the offline machine:
+
+```bash
+sha256sum -c --ignore-missing SHA256SUMS
+mkdir guard-kit && tar -xzf guard-kit.tar.gz -C guard-kit
+mkdir bundle && tar -xf guard-kit-bundle-debian13-amd64.tar -C bundle
+sudo guard-kit/install.sh --bundle bundle
+```
+
+The installer also finds a bundle by itself next to the kit or on a mounted
+drive. Everything installs without a network: packages and Python wheels come
+from the bundle, and the blocklists start from the snapshots in `data/`
+(refreshed automatically once the machine is online).
+
+## Supported
+
+Debian 12, 13 and 14 on amd64 (other architectures work without ExtensionGuard
+and need to be online for packages). Other distributions are refused unless
+you pass `--force`.
+
+## What it installs
+
+| Layer | What it does |
+|---|---|
+| Browser policies | Chromium, Firefox ESR and Zen: BlockNSFW and Sieve force-installed, no private or guest windows, no VPN/proxy extensions, Tor/Tails sites blocked, the browser's own encrypted DNS locked off so it uses dns-guard. |
+| ExtensionGuard | Keeps those extensions installed and un-removable, and re-applies the policy if it's tampered with. |
+| dns-guard (`127.0.0.2`) | The DNS for every app: Cloudflare Families (blocks adult sites, forces Google/Bing SafeSearch) plus ~113,000 web proxies, cloud browsers and encrypted-DNS services, subdomains included. Lists refresh daily. |
+| egress-guard | DNS can only leave the machine to the filtered servers; DNS-over-TLS and common VPN ports are blocked. Containers and VMs can't use other DNS either. |
+| hosts blocklist | ~8,400 adult domains in `/etc/hosts`. |
+| tor-guard | Stops and removes Tor, Tor Browser, Tor bridges, and any browser that isn't one of the managed ones, however it got there (Flatpak, Snap, AppImage, tarball, renamed). Blocks Flathub browser and Tor apps, and drops traffic to every Tor relay. |
+| apt pin | Brave, Chrome, Edge, Vivaldi, Opera, LibreWolf, Tor and similar can't be installed with apt. |
+| nsfw-guard | Checks every video on the machine with an offline classifier; explicit ones are blocked and deleted. |
+| Docker | Containers use Cloudflare Families. |
+| guard-kit-check | After every `apt` run and daily, checks that every block still works and hasn't been changed, and notifies you if not. |
+
+## How it adapts
+
+The installer doesn't assume the machine looks like the one it was written on:
+
+- It finds where this OS actually puts each browser and which policy folders
+  it reads, and writes `/etc/guard-kit/browsers.json`.
+- It configures DNS through whatever manages it here (NetworkManager,
+  systemd-resolved, Tailscale, or a plain `/etc/resolv.conf`), then checks
+  the result end to end. If dns-guard can't run, DNS stays on Cloudflare
+  Families, which still blocks adult sites. It never leaves DNS unfiltered.
+- Each step is check → apply → verify. A step that can't be done is reported
+  and the rest still install; the summary lists what's degraded and why.
+- Missing packages come from the offline bundle first, the Debian mirrors
+  second; Python packages from the bundle's wheels for this Python version,
+  PyPI second.
+
+Re-run the installer any time (after an OS upgrade, or when the check
+reports a problem); every step replaces its previous copy.
+
+Headless browsers (Playwright, Puppeteer, CI) are allowed. A test browser
+with a window, run from `node_modules` or `~/.cache/ms-playwright`, is
+stopped (not deleted); point headed tests at the system Chromium instead.
+
+## A wrongly blocked site
+
+The proxy list is large and occasionally includes something harmless (a
+developer tool's website, say). Add it to `components/dns-guard/allow.txt`
+with the reason, and re-run the installer. Check first that it isn't a proxy,
+cloud browser, VPN, encrypted-DNS service or adult site.
+
+## Building the offline bundles
+
+```bash
+tools/build-bundle.sh 12 13 14     # needs Docker; writes dist/
+tools/test.sh 13 offline           # install in a throwaway container
+```
+
+## Not covered
+
+- Other devices (phones, tablets) need their own setup.
+- Anyone with root on the machine can, with effort, undo all of this.
+
+## License
+
+MIT. `components/extension-guard` is Extension Guard, MIT licensed by its
+authors.

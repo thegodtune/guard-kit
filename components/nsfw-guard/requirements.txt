@@ -1,0 +1,7 @@
+nudenet==3.4.2
+numpy==2.5.5
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+flatbuffers==26.12.11
+protobuf==7.37.0
+packaging==26.4

@@ -1,0 +1,19 @@
+{
+  "URLBlocklist": [
+    "torproject.org",
+    "torproject.net",
+    "tails.net",
+    "tails.boum.org",
+    "whonix.org",
+    "tor.eff.org",
+    "tor.calyxinstitute.org",
+    "tor.ccc.de",
+    "torservers.net",
+    "onionshare.org",
+    "github.com/torproject",
+    "github.com/TheTorProject",
+    "gitlab.com/torproject",
+    "flathub.org/apps/org.torproject.torbrowser-launcher",
+    "flathub.org/apps/com.github.micahflee.torbrowser-launcher"
+  ]
+}

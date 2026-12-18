@@ -1,0 +1,24 @@
+# Never blocked, nor anything under them; a blocked parent (cloudflare-dns.com)
+# is overridden for them. Protects
+# infrastructure the list wrongly includes (UT1 lists tailscale.com).
+tailscale.com
+ts.net
+cloudflare.com
+family.cloudflare-dns.com
+google.com
+googleapis.com
+gstatic.com
+github.com
+githubusercontent.com
+anthropic.com
+claude.ai
+claude.com
+debian.org
+flathub.org
+# Serves only Tor relay data (no downloads); tor-guard needs it to keep its relay block current.
+onionoo.torproject.org
+# Dev-tool websites the UT1 proxy list includes. Checked 2026-12-18: neither
+# proxies web browsing (localtunnel's tunnels run on loca.lt; mitmproxy is a
+# local debugging tool), neither is adult content, VPN or encrypted DNS.
+localtunnel.me
+mitmproxy.org

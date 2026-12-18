@@ -1,0 +1,35 @@
+# Sites blocked in addition to the UT1 proxy list: remote/cloud browsers and
+# page-rendering proxies, which load any site on their own servers where the
+# DNS filter can't see it. Each name also blocks all of its subdomains.
+browser.lol
+browserling.com
+hyperbeam.com
+neverinstall.com
+rollapp.com
+mighty.app
+kasmweb.com
+apporto.com
+browserstack.com
+lambdatest.com
+saucelabs.com
+translate.goog
+archive.ph
+archive.today
+archive.is
+archive.li
+archive.vn
+archive.md
+archive.fo
+12ft.io
+1ft.io
+removepaywall.com
+croxyproxy.com
+croxyproxy.net
+croxyproxy.rocks
+proxyium.com
+proxysite.com
+blockaway.net
+hidester.com
+kproxy.com
+4everproxy.com
+hide.me

@@ -1,0 +1,10 @@
+[Unit]
+Description=egress-guard: force filtered DNS, block DoH/DoT and VPN ports
+Before=network-pre.target
+Wants=network-pre.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/egress-guard.nft
+[Install]
+WantedBy=multi-user.target

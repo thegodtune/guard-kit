@@ -1,0 +1,12 @@
+{
+  "ExtensionSettings": {
+    "*": {
+      "blocked_permissions": ["proxy", "vpnProvider"],
+      "blocked_install_message": "VPN/proxy extensions are blocked on this browser."
+    }
+  },
+  "ProxySettings": {
+    "ProxyMode": "system"
+  },
+  "ExtensionDeveloperModeSettings": 1
+}

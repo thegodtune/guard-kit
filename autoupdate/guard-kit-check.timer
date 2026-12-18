@@ -1,0 +1,10 @@
+[Unit]
+Description=guard-kit: daily check, in case something changed outside apt
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,126 @@
+#!/bin/bash
+# guard-kit installer: blocks pornography on a Debian machine, at every layer.
+#
+#   sudo ./install.sh [--yes] [--bundle DIR] [--with-claude] [--user NAME] [--force]
+#
+#   --yes          don't ask for confirmation
+#   --bundle DIR   offline bundle to install packages from (found automatically
+#                  next to the kit or on a mounted USB drive)
+#   --with-claude  also install a standing request for Claude Code: it then
+#                  declines to help remove or get around these blocks
+#   --user NAME    the person this machine's notifications go to (default: the
+#                  account that ran sudo)
+#   --force        try anyway on an OS this kit hasn't been tested on
+#   --extension-guard-password PW
+#                  ExtensionGuard's uninstall password (otherwise you're asked;
+#                  with --yes and no terminal, a random one nobody knows)
+#
+# Safe to re-run. Works offline with a bundle. Never stops halfway: a step that
+# can't be done is reported, the rest still install, and DNS always ends up
+# filtered.
+set -uo pipefail
+KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+for f in common detect packages dns modules; do
+  # shellcheck disable=SC1090
+  . "$KIT/lib/$f.sh"
+done
+
+YES=0 CLAUDE=0 FORCE=0 GK_BUNDLE_ARG="" GK_USER="${SUDO_USER:-}" GK_EG_PASSWORD="${GK_EG_PASSWORD:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --yes|-y) YES=1 ;;
+    --with-claude) CLAUDE=1 ;;
+    --force) FORCE=1 ;;
+    --bundle) GK_BUNDLE_ARG=$2; shift ;;
+    --user) GK_USER=$2; shift ;;
+    --extension-guard-password) GK_EG_PASSWORD=$2; shift ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1"; exit 64 ;;
+  esac
+  shift
+done
+GK_YES=$YES
+export GK_BUNDLE_ARG KIT GK_YES GK_EG_PASSWORD
+
+[ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo $0 $*"; exit 1; }
+[ "$GK_USER" = root ] && GK_USER=""
+if [ -n "$GK_USER" ] && ! id "$GK_USER" >/dev/null 2>&1; then echo "No such user: $GK_USER"; exit 1; fi
+GK_HOME=""; [ -n "$GK_USER" ] && GK_HOME=$(getent passwd "$GK_USER" | cut -d: -f6)
+export GK_USER GK_HOME
+
+detect_os
+if ! os_supported; then
+  echo "This kit is tested on Debian 12, 13 and 14; this is ${GK_OS_ID} ${GK_OS_VERSION}."
+  [ $FORCE = 1 ] || { echo "Nothing was changed. Use --force to try anyway."; exit 1; }
+fi
+if [ $CLAUDE = 1 ] && [ -z "$GK_USER" ]; then
+  echo "--with-claude needs a user (run with sudo from that account, or pass --user)."; exit 1
+fi
+
+cat <<EOF
+
+guard-kit will set this machine up so pornography can't be reached:
+
+  - browsers: Chromium, Firefox and Zen get enforced policies (BlockNSFW and
+    Sieve extensions, no private windows, filtered DNS). Any other browser
+    (Brave, Chrome, Tor Browser, Flatpaks, AppImages...) is stopped and removed.
+  - DNS: everything goes through Cloudflare Families plus a block on ~113,000
+    proxy, cloud-browser and encrypted-DNS sites. VPN and DNS-bypass ports are
+    blocked. Docker containers get the same filtering.
+  - Tor is blocked at every level; explicit videos on disk are deleted.
+  - Settings are locked (chattr +i) and services restart themselves.
+$( [ $CLAUDE = 1 ] && echo "  - Claude Code gets a standing request to decline weakening any of this." )
+
+It is meant for your own computer, or one you look after with its user's
+knowledge (for example a child's). There is deliberately no uninstaller.
+
+EOF
+if [ $YES = 0 ]; then
+  if [ ! -r /dev/tty ]; then echo "No terminal to confirm on; re-run with --yes."; exit 1; fi
+  printf 'Type YES to continue: '; read -r answer < /dev/tty
+  [ "$answer" = YES ] || { echo "Nothing was changed."; exit 1; }
+fi
+
+install -d -m 755 "$GK_ETC" "$GK_STATE"
+: > "$GK_STATUS"
+find_bundle
+say ""
+say "OS: Debian $GK_OS_VERSION ($GK_ARCH)  |  network: $(online && echo online || echo offline)  |  bundle: ${GK_BUNDLE:-none}"
+
+step "packages"                         mod_packages
+step "detect browsers"                  mod_detect
+step "apt pin"                          mod_apt_pin
+step "browser policies"                 mod_policies
+step "DNS lock (Cloudflare Families)"   mod_dns_lock
+step "egress-guard"                     mod_egress_guard
+step "hosts blocklist"                  mod_hosts
+step "ExtensionGuard"                   mod_extension_guard
+step "nsfw-guard"                       mod_nsfw_guard
+step "Docker"                           mod_docker
+step "tor-guard"                        mod_tor_guard
+step "dns-guard"                        mod_dns_guard
+[ $CLAUDE = 1 ] && step "Claude standing request" mod_claude
+step "after-update check"               mod_autocheck
+step "installed copy"                   mod_install_copy
+
+say ""
+say "######## self-test"
+/usr/local/sbin/guard-kit-check --no-notify || true
+
+say ""
+say "######## summary"
+failed=$(grep -c '^FAILED|' "$GK_STATUS"); degraded=$(grep -c '^degraded|' "$GK_STATUS")
+grep -E '^(FAILED|degraded)\|' "$GK_STATUS" | while IFS='|' read -r st name note; do say "  $st: $name ${note:+- $note}"; done
+# Say plainly whether DNS, the layer everything else leans on, is filtered.
+if grep -qE '^ok\|(dns-guard|DNS lock)' "$GK_STATUS" || [ -f "$GK_ETC/dns-guard-active" ]; then dns_ok=1; else dns_ok=0; fi
+if [ "$failed" = 0 ] && [ "$degraded" = 0 ]; then
+  say "  Everything installed. You're protected."
+elif [ $dns_ok = 1 ]; then
+  say "  Installed with the issues above. DNS is filtered and every step not listed is active."
+  say "  Re-run this installer once they're fixed (for example when online, or with the offline bundle)."
+else
+  say "  NOT PROTECTED YET: DNS filtering could not be set up (see above)."
+  say "  Re-run this installer with the offline bundle (--bundle DIR) or while online."
+fi
+say "  Full log of each step: $GK_STATUS"
+[ "$failed" = 0 ] || exit 2

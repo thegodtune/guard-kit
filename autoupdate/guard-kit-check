@@ -1,0 +1,249 @@
+#!/usr/bin/python3 -I
+"""guard-kit-check: is every block still working, and still as installed?
+
+Runs as root after every apt operation (via the apt hook), daily, and at the
+end of the installer. Only checks the components the installer recorded as
+installed, and only asks the network questions when online. Writes
+/var/lib/guard-kit/report.json; if anything fails, the machine's user gets a
+desktop notification. If the config says "review": true (a personal layer
+that wants it), it also drops a flag that starts that layer's review job.
+
+  guard-kit-check [--no-notify]
+"""
+
+import hashlib
+import json
+import os
+import pwd
+import socket
+import subprocess
+import sys
+import time
+
+ETC = "/etc/guard-kit"
+STATE = "/var/lib/guard-kit"
+REPORT = os.path.join(STATE, "report.json")
+BASELINE = os.path.join(STATE, "baseline.json")
+
+
+def run(cmd, timeout=30):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout
+    except Exception as e:
+        return 1, str(e)
+
+
+def read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def load(path, default):
+    try:
+        return json.load(open(path))
+    except Exception:
+        return default
+
+
+def online():
+    for ip in ("1.1.1.3", "1.0.0.3"):
+        try:
+            socket.create_connection((ip, 53), timeout=4).close()
+            return True
+        except OSError:
+            pass
+    return False
+
+
+def resolver():
+    for line in (read("/etc/resolv.conf") or b"").decode().splitlines():
+        if line.startswith("nameserver"):
+            return line.split()[1]
+    return "127.0.0.1"
+
+
+def dig(name, server):
+    _, o = run(["dig", "+time=2", "+tries=2", f"@{server}", name, "A"])
+    status = "?"
+    for l in o.splitlines():
+        if "status:" in l:
+            status = l.split("status:")[1].split(",")[0].strip()
+    _, short = run(["dig", "+short", "+time=2", "+tries=1", f"@{server}", name, "A"])
+    ips = [w for w in short.split() if w.replace(".", "").isdigit()]
+    return status, ips
+
+
+def checks(cfg):
+    comps = set(cfg.get("components", []))
+    kit = cfg.get("kit", "/opt/guard-kit")
+    browsers = load(os.path.join(ETC, "browsers.json"), {"managed": [], "policy_dirs": {}})
+    out = []
+
+    def check(name, ok, detail=""):
+        out.append({"check": name, "ok": bool(ok), "detail": str(detail)})
+
+    def service(name):
+        _, st = run(["systemctl", "is-active", name])
+        check(f"service {name}", st.strip() == "active", st.strip())
+
+    _, tables = run(["nft", "list", "tables"])
+    is_online = online()
+
+    if "egress-guard" in comps:
+        service("egress-guard")
+        check("nftables egress_guard", "inet egress_guard" in tables)
+    if "extension-guard" in comps:
+        service("ExtensionGuard")
+    if "nsfw-guard" in comps:
+        service("nsfw-guard")
+    if "tor-guard" in comps:
+        service("tor-guard")
+        check("nftables tor_guard", "inet tor_guard" in tables)
+        rc, remotes = run(["flatpak", "remotes", "--system", "--show-details"])
+        if rc == 0:
+            for line in remotes.splitlines():
+                check(f"flatpak filter on {line.split()[0]}", "/etc/flatpak/tor-guard.filter" in line)
+    if "dns-guard" in comps:
+        service("dns-guard")
+        service("dns-guard-update.timer")
+        check("nftables dns_guard (DoH servers, container DNS)", "inet dns_guard" in tables)
+        st, _ = dig("croxyproxy.com", resolver())
+        check("system DNS goes through dns-guard (proxy sites blocked)", st == "NXDOMAIN", st)
+    if "autocheck" in comps:
+        service("guard-kit-check.timer")
+    if "docker" in comps and os.path.exists("/etc/docker"):
+        dns = load("/etc/docker/daemon.json", {}).get("dns")
+        check("docker DNS = Cloudflare Families", dns == ["1.1.1.3", "1.0.0.3"], dns)
+    if "hosts" in comps:
+        hosts = (read("/etc/hosts") or b"").decode()
+        names = [l.split()[1] for l in (read(os.path.join(kit, "system/hosts-blocklist")) or b"").decode().splitlines() if l.strip()]
+        listed = {w for l in hosts.splitlines() if l and not l.startswith("#") for w in l.split()[1:]}
+        have = sum(1 for n in names if n in listed)
+        check("hosts blocklist present", names and have >= 0.95 * len(names), f"{have}/{len(names)}")
+    if "claude" in comps:
+        check("Claude standing request", b"# Standing request" in (read("/etc/claude-code/CLAUDE.md") or b""))
+
+    # Browsers: still where the installer found them, policies still in force.
+    for exe in browsers.get("managed", []):
+        check(f"managed browser at {exe}", os.path.exists(exe), "moved? re-run the installer to re-detect")
+    if "policies" in comps:
+        for d in browsers.get("policy_dirs", {}).get("chromium", []):
+            for f in sorted(os.listdir(os.path.join(kit, "system/policies/chromium"))):
+                check(f"chromium policy {d}/{f}", read(os.path.join(d, f)) == read(os.path.join(kit, "system/policies/chromium", f)))
+        for kind in ("firefox", "zen"):
+            want = load(os.path.join(kit, f"system/policies/{kind}.json"), {}).get("policies", {})
+            for d in browsers.get("policy_dirs", {}).get(kind, []):
+                have = load(os.path.join(d, "policies.json"), {}).get("policies", {})
+                for k, v in want.items():
+                    if k == "WebsiteFilter":
+                        ok = set(v.get("Block", [])) <= set(have.get(k, {}).get("Block", []))
+                    elif isinstance(v, dict):
+                        ok = isinstance(have.get(k), dict) and all(have[k].get(kk) == vv for kk, vv in v.items())
+                    else:
+                        ok = have.get(k) == v
+                    check(f"{kind} policy {k}", ok)
+
+    # The guards' own files: unchanged since install (catches edits and OS
+    # packages that overwrite them).
+    pairs = {
+        "tor-guard": [("components/tor-guard/tor-guard.py", "/opt/tor-guard/tor-guard.py"),
+                      ("components/tor-guard/flatpak-tor-filter", "/etc/flatpak/tor-guard.filter")],
+        "dns-guard": [("components/dns-guard/update.py", "/opt/dns-guard/update.py"),
+                      ("components/dns-guard/dnsmasq.conf", "/etc/dns-guard/dnsmasq.conf"),
+                      ("components/dns-guard/extra-block.txt", "/etc/dns-guard/extra-block.txt"),
+                      ("components/dns-guard/allow.txt", "/etc/dns-guard/allow.txt")],
+        "egress-guard": [("system/egress-guard.nft", "/etc/egress-guard.nft")],
+        "apt-pin": [("system/apt-pin", "/etc/apt/preferences.d/no-unfiltered-browsers")],
+        "nsfw-guard": [("components/nsfw-guard/guard.py", "/opt/nsfw-guard/guard.py"),
+                       ("components/nsfw-guard/classifier.py", "/opt/nsfw-guard/classifier.py")],
+        "extension-guard": [("components/extension-guard/extension-ids.json", "/opt/extension-guard/extension-ids.json")],
+    }
+    for comp, files in pairs.items():
+        if comp in comps:
+            for rel, live in files:
+                a, b = read(os.path.join(kit, rel)), read(live)
+                check(f"unchanged: {live}", a is not None and a == b,
+                      "missing" if b is None else "differs from the installed kit")
+
+    # Filtering actually works. Network questions only when online.
+    st, ips = dig("example.com", resolver())
+    if is_online:
+        check("DNS works (example.com)", st == "NOERROR" and ips and ips[0] != "0.0.0.0", f"{st} {ips}")
+        st, ips = dig("pornhub.com", resolver())
+        check("adult sites blocked (pornhub.com -> 0.0.0.0)", "0.0.0.0" in ips, f"{st} {ips}")
+    return out, is_online
+
+
+def os_baseline():
+    rel = (read("/etc/os-release") or b"").decode()
+    version = next((l.split("=", 1)[1].strip('"') for l in rel.splitlines() if l.startswith("VERSION_ID=")), "?")
+    _, py = run(["python3", "-c", "import sys;print('%d.%d'%sys.version_info[:2])"])
+    return {"debian": version, "python3": py.strip()}
+
+
+def notify(user, body):
+    try:
+        uid = pwd.getpwnam(user).pw_uid
+    except KeyError:
+        return
+    bus = f"/run/user/{uid}/bus"
+    if os.path.exists(bus):
+        run(["runuser", "-u", user, "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path={bus}",
+             "gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+             "--object-path", "/org/freedesktop/Notifications",
+             "--method", "org.freedesktop.Notifications.Notify",
+             "guard-kit", "0", "dialog-warning", "guard-kit", body, "[]", "{}", "15000"], timeout=10)
+
+
+def main():
+    cfg = load(os.path.join(ETC, "config.json"), {})
+    os.makedirs(STATE, mode=0o755, exist_ok=True)
+    results, is_online = checks(cfg)
+    failed = [r for r in results if not r["ok"]]
+    base = os_baseline()
+    old_base = load(BASELINE, None)
+    if old_base is None:
+        json.dump(base, open(BASELINE, "w"))
+        old_base = base
+    os_moved = base != old_base
+    report = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "online": is_online, "os": base,
+              "os_before": old_base, "failed": failed, "passed": len(results) - len(failed)}
+    with open(REPORT + ".tmp", "w") as f:
+        json.dump(report, f, indent=2)
+    os.chmod(REPORT + ".tmp", 0o644)
+    os.replace(REPORT + ".tmp", REPORT)
+
+    print(f"guard-kit-check: {len(results) - len(failed)}/{len(results)} passed"
+          + ("" if is_online else " (offline: network checks skipped)") + (", OS changed" if os_moved else ""))
+    for r in failed:
+        print(f"  FAIL {r['check']} {r['detail']}")
+    if not failed and not os_moved:
+        return
+    # Don't repeat the same alert.
+    digest = hashlib.sha256(json.dumps([failed, base], sort_keys=True).encode()).hexdigest()
+    last = (read(os.path.join(STATE, "last-alert")) or b"").decode()
+    if digest == last:
+        return
+    open(os.path.join(STATE, "last-alert"), "w").write(digest)
+    json.dump(base, open(BASELINE, "w"))
+    user = cfg.get("user")
+    if failed and user and "--no-notify" not in sys.argv:
+        notify(user, "Some blocks need attention: " + "; ".join(r["check"] for r in failed[:4])
+               + (" ..." if len(failed) > 4 else "") + ". Re-running the guard-kit installer usually fixes it.")
+    if cfg.get("review") and user:
+        pw = pwd.getpwnam(user)
+        flag_dir = os.path.join(pw.pw_dir, ".local/state/guard-kit")
+        os.makedirs(flag_dir, exist_ok=True)
+        for p in (os.path.join(pw.pw_dir, ".local/state"), flag_dir):
+            os.chown(p, pw.pw_uid, pw.pw_gid)
+        flag = os.path.join(flag_dir, "pending")
+        open(flag, "w").write(report["time"] + "\n")
+        os.chown(flag, pw.pw_uid, pw.pw_gid)
+
+
+if __name__ == "__main__":
+    main()

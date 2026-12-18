@@ -1,0 +1,69 @@
+{
+  "policies": {
+    "DisablePrivateBrowsing": true,
+    "ExtensionSettings": {
+      "blocknsfw@extension.local": {
+        "install_url": "https://addons.mozilla.org/firefox/downloads/latest/blocknsfw-porn-adult-content/latest.xpi",
+        "installation_mode": "force_installed",
+        "private_browsing": true
+      },
+      "sieve@extension.local": {
+        "install_url": "https://addons.mozilla.org/firefox/downloads/latest/sieve-site-content-blocker/latest.xpi",
+        "installation_mode": "force_installed",
+        "private_browsing": true
+      }
+    },
+    "WebsiteFilter": {
+      "Block": [
+        "*://*.onionshare.org/*",
+        "*://*.tails.boum.org/*",
+        "*://*.tails.net/*",
+        "*://*.tor.calyxinstitute.org/*",
+        "*://*.tor.ccc.de/*",
+        "*://*.tor.eff.org/*",
+        "*://*.torproject.net/*",
+        "*://*.torproject.org/*",
+        "*://*.torservers.net/*",
+        "*://*.whonix.org/*",
+        "*://flathub.org/apps/com.github.micahflee.torbrowser-launcher*",
+        "*://flathub.org/apps/org.torproject.torbrowser-launcher*",
+        "*://github.com/TheTorProject*",
+        "*://github.com/torproject*",
+        "*://gitlab.com/torproject*",
+        "*://onionshare.org/*",
+        "*://tails.boum.org/*",
+        "*://tails.net/*",
+        "*://tor.calyxinstitute.org/*",
+        "*://tor.ccc.de/*",
+        "*://tor.eff.org/*",
+        "*://torproject.net/*",
+        "*://torproject.org/*",
+        "*://torservers.net/*",
+        "*://whonix.org/*"
+      ]
+    },
+    "Preferences": {
+      "network.trr.mode": {
+        "Value": 5,
+        "Status": "locked"
+      },
+      "browser.ipProtection.enabled": {
+        "Value": false,
+        "Status": "locked"
+      },
+      "browser.ipProtection.userEnabled": {
+        "Value": false,
+        "Status": "locked"
+      }
+    },
+    "Proxy": {
+      "Mode": "system",
+      "Locked": true
+    },
+    "DNSOverHTTPS": {
+      "Enabled": false,
+      "Fallback": false,
+      "Locked": true
+    }
+  }
+}

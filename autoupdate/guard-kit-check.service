@@ -1,0 +1,9 @@
+[Unit]
+Description=guard-kit: check the blocking setup still works and matches the kit
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Started by the apt hook mid-upgrade; let apt finish and services restart first.
+ExecStartPre=/bin/sleep 45
+ExecStart=/usr/local/sbin/guard-kit-check

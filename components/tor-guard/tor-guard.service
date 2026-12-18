@@ -1,0 +1,12 @@
+[Unit]
+Description=tor-guard: keep Tor and Tor Browser off this machine
+After=network-online.target local-fs.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I -u /opt/tor-guard/tor-guard.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
