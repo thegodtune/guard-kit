@@ -16,14 +16,14 @@ fedora_bundle() {
   local n=${1#fedora-} id=fedora${1#fedora-}
   echo "== $1 (fedora:$n)"
   docker run --rm -e N="$n" -e ID="$id" -e V="$1" -v "$OUT:/out" -v "$KIT/components/nsfw-guard/requirements.txt:/req.txt:ro" "fedora:$n" bash -ec '
-    dnf -y -q install "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$N.noarch.rpm" >/dev/null
+    dnf -y -q install python3 tar createrepo_c "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$N.noarch.rpm" >/dev/null
     PKGS="nftables dnsmasq bind-utils python3 e2fsprogs ca-certificates ffmpeg firefox libdnf5-plugin-actions rpmfusion-free-release policycoreutils-python-utils"
     # nsfw-guard runs on Python 3.14 where the default is newer (no onnxruntime wheels yet).
     py=python3; python3 -c "import sys; sys.exit(sys.version_info < (3, 15))" && { PKGS="$PKGS python3.14"; py=python3.14; }
     mkdir -p /b/rpms /b/wheels
     # Every dependency, installed in this image or not (as for Debian).
     dnf -q download --resolve --alldeps --destdir /b/rpms $PKGS >/dev/null
-    dnf -y -q install createrepo_c $([ $py = python3 ] || echo $py) >/dev/null
+    [ $py = python3 ] || dnf -y -q install $py >/dev/null
     createrepo_c -q /b/rpms
     $py -m venv /v
     /v/bin/pip download -q -d /b/wheels -r /req.txt 2>/dev/null || /v/bin/pip download -q -d /b/wheels nudenet==3.4.2

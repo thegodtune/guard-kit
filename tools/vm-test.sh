@@ -100,6 +100,11 @@ systemctl restart NetworkManager; sleep 5' ;;
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf' ;;
   *) prep=':' ;;
 esac
+# Fedora runs resolved by default, /etc/resolv.conf linked into it: here
+# NetworkManager alone manages DNS, as on a machine with resolved switched off.
+case $v-$sc in fedora-*-networkmanager) prep="systemctl disable --now systemd-resolved
+[ -L /etc/resolv.conf ] && rm -f /etc/resolv.conf
+$prep" ;; esac
 {
   echo "#cloud-config"
   echo "users:"

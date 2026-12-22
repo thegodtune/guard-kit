@@ -258,8 +258,9 @@ mod_dns_guard() {
   for f in dns-guard.service dns-guard-update.service dns-guard-update.timer; do put "$c/$f" "/etc/systemd/system/$f"; done
   # Seed the lists (used when offline, replaced by the daily refresh online).
   install -d -m 755 /var/lib/dns-guard
-  # SELinux (Fedora): the confined dnsmasq may read only its own data.
-  declare -F os_label >/dev/null && os_label /var/lib/dns-guard dnsmasq_lib_t
+  # SELinux (Fedora): the confined dnsmasq and nft read these lists, and both
+  # may read configuration (etc_t); new files here inherit it.
+  declare -F os_label >/dev/null && os_label /var/lib/dns-guard etc_t
   for f in ut1 doh-domains doh-ips bypass; do
     [ -s "/var/lib/dns-guard/source-$f.txt" ] || cp "$KIT/data/dns-guard-$f.txt" "/var/lib/dns-guard/source-$f.txt"
   done
