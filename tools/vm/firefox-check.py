@@ -73,6 +73,8 @@ def main():
         err, res = m.call("WebDriver:ExecuteScript", {
             "script": "return [Services.policies.status, Object.keys(Services.policies.getActivePolicies() || {})]",
             "args": []})
+        if err:
+            print("POLICIES error", err.get("message", "")[:200], flush=True)
         status, names = (res or {}).get("value", [0, []])
         print("POLICIES", flush=True, end=" ")
         print("active" if status == 1 else f"status={status}", " ".join(sorted(names)))

@@ -235,7 +235,7 @@ desktop_checks() {
   ssh_ 'pgrep -u tester -f firefox >/dev/null' && pass "desktop: Firefox window stays open" || fail "desktop: Firefox window was closed"
   ssh_ 'pkill -u tester -f "chromium|chrome|firefox"; sleep 3' || true
   ssh_ '[ -x ~/apps/firefox/firefox ] && { DISPLAY=:99 setsid nohup ~/apps/firefox/firefox --no-remote about:blank >/dev/null 2>&1 < /dev/null & sleep 30; }' || true
-  ssh_ '! pgrep -u tester -f apps/firefox >/dev/null && [ ! -e ~/apps/firefox ] && sudo journalctl -u tor-guard --no-pager | grep -q "blocked pid .*/home/tester/apps/firefox/firefox.*unmanaged browser"' \
+  ssh_ '! pgrep -u tester -f apps/firefox >/dev/null && [ ! -e ~/apps/firefox ] && sudo journalctl -u tor-guard --no-pager | grep -qE "blocked pid [0-9]+ /home/tester/apps/firefox/firefox(-bin)?: unmanaged browser"' \
     && pass "desktop: Firefox from mozilla.org stopped and removed" || fail "desktop: unmanaged Firefox kept running or wasn't removed"
   ssh_ 'pkill Xvfb' || true
 }
@@ -244,14 +244,14 @@ desktop_checks() {
 # checked, kept; and a player opening an unchecked video is paused until the
 # check, then plays. (The explicit-video path is covered without real material.)
 nsfw_checks() {
-  ssh_ 'ffmpeg -v error -y -f lavfi -i testsrc=duration=8:size=320x240:rate=25 -pix_fmt yuv420p -f mp4 /tmp/clean.bin && mkdir -p ~/Videos && cp /tmp/clean.bin ~/Videos/arrival-test.mp4' \
+  ssh_ 'ffmpeg -v error -y -f lavfi -i testsrc=duration=8:size=320x240:rate=25 -pix_fmt yuv420p -f mp4 /tmp/clean.bin && ffmpeg -v error -y -f lavfi -i testsrc2=duration=20:size=320x240:rate=25 -pix_fmt yuv420p -f mp4 /tmp/clean2.bin && mkdir -p ~/Videos && cp /tmp/clean.bin ~/Videos/arrival-test.mp4' \
     || { fail "nsfw: couldn't make a test video (ffmpeg missing?)"; return; }
-  ssh_ 'for i in $(seq 1 60); do sudo journalctl -u nsfw-guard --no-pager | grep -q "clean: /home/tester/Videos/arrival-test.mp4" && break; sleep 3; done
+  ssh_ 'for i in $(seq 1 120); do sudo journalctl -u nsfw-guard --no-pager | grep -q "clean: /home/tester/Videos/arrival-test.mp4" && break; sleep 3; done
         sudo journalctl -u nsfw-guard --no-pager | grep -q "clean: /home/tester/Videos/arrival-test.mp4" && [ -f ~/Videos/arrival-test.mp4 ]' \
     && pass "nsfw: new video noticed, checked and kept" || fail "nsfw: new video wasn't checked"
   # The writer keeps the file open, so only the player can trigger the check.
-  ssh_ 'python3 -c "import shutil,time,os; f=open(os.path.expanduser(\"~/Videos/play-test.mp4\"),\"wb\"); shutil.copyfileobj(open(\"/tmp/clean.bin\",\"rb\"),f); f.flush(); time.sleep(240)" >/dev/null 2>&1 < /dev/null &
-        sleep 3; timeout 200 ffmpeg -v error -i ~/Videos/play-test.mp4 -f null - && echo PLAYED' > "$LOGS/nsfw-play.txt" 2>&1 || true
+  ssh_ 'python3 -c "import shutil,time,os; f=open(os.path.expanduser(\"~/Videos/play-test.mp4\"),\"wb\"); shutil.copyfileobj(open(\"/tmp/clean2.bin\",\"rb\"),f); f.flush(); time.sleep(240)" >/dev/null 2>&1 < /dev/null &
+        sleep 3; timeout 400 ffmpeg -v error -re -i ~/Videos/play-test.mp4 -f null - && echo PLAYED' > "$LOGS/nsfw-play.txt" 2>&1 || true
   ssh_ 'sudo journalctl -u nsfw-guard --no-pager | grep -E "paused pid=.*play-test.mp4|clean: /home/tester/Videos/play-test.mp4"' >> "$LOGS/nsfw-play.txt" 2>&1 || true
   grep -q PLAYED "$LOGS/nsfw-play.txt" && grep -q "paused pid=.*play-test.mp4" "$LOGS/nsfw-play.txt" && grep -q "clean: /home/tester/Videos/play-test.mp4" "$LOGS/nsfw-play.txt" \
     && pass "nsfw: player paused for the check, then played" || fail "nsfw: player wasn't paused-checked-resumed ($(tr '\n' ' ' < "$LOGS/nsfw-play.txt" | cut -c1-150))"
@@ -346,6 +346,7 @@ snap_checks "after re-install"
 say "social media (after re-install without the option)"
 social_checks "after re-install"
 
+ssh_ 'sudo journalctl --no-pager -u nsfw-guard -u tor-guard' > "$LOGS/guards-all-boots.txt" 2>&1 || true
 ssh_ 'sudo cat /var/lib/tsfw-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard' > "$LOGS/journal.txt" 2>&1 || true
 say "result: $FAILS failure(s)"
 exit $((FAILS > 0))
