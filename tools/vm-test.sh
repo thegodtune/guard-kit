@@ -24,7 +24,8 @@ case $v in
   14) img=https://cloud.debian.org/images/cloud/forky/daily/latest/debian-14-genericcloud-amd64-daily.qcow2 ;;
   ubuntu-*) img=https://cloud-images.ubuntu.com/releases/${v#ubuntu-}/release/${v}-server-cloudimg-amd64.img ;;
   fedora-*) d=https://dl.fedoraproject.org/pub/fedora/linux/releases/${v#fedora-}/Cloud/x86_64/images
-            img=$d/$(curl -fsSL --retry 3 "$d/" | grep -oE 'Fedora-Cloud-Base-Generic-[^"]*x86_64\.qcow2' | sort -V | tail -1) ;;
+            # The listing from the master server, the image from a mirror (the master is slow).
+            img=${d/dl.fedoraproject.org/download.fedoraproject.org}/$(curl -fsSL --retry 3 "$d/" | grep -oE 'Fedora-Cloud-Base-Generic-[^"]*x86_64\.qcow2' | sort -V | tail -1) ;;
   *) echo "unknown OS $v"; exit 64 ;;
 esac
 case $v in
@@ -68,7 +69,8 @@ wait_ssh() {
 
 say "image: $distro"
 base="$KIT/vm-work/images/$v.qcow2"
-[ -f "$base" ] || curl -fL --retry 3 -o "$base" "$img"
+# Resumed after a dropped connection; kept only once complete.
+[ -f "$base" ] || { curl -fL --retry 5 --retry-all-errors -C - -o "$base.part" "$img" && mv "$base.part" "$base"; }
 rm -f "$W/disk.qcow2"; qemu-img create -q -f qcow2 -F qcow2 -b "$base" "$W/disk.qcow2" 16G
 rm -f "$W/key" "$W/key.pub"; ssh-keygen -q -t ed25519 -N "" -f "$W/key"
 

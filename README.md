@@ -1,8 +1,8 @@
 # tsfw-kit
 
 Blocks pornography on Linux at every layer: browsers, DNS, network, Tor and
-files on disk. Supported today: Debian and Ubuntu, with more distributions on
-the way ([Supported](#supported)).
+files on disk. Supported today: Debian, Ubuntu and Fedora, with more
+distributions on the way ([Supported](#supported)).
 
 It is built so that switching it off takes deliberate, slow effort: settings
 are locked, services restart themselves, the ways around a DNS filter (VPNs,
@@ -63,6 +63,7 @@ from the bundle, and the blocklists start from the snapshots in `data/`
 |---|---|---|
 | Debian | 12, 13, 14 | Offline bundles available. |
 | Ubuntu | 22.04, 24.04, 26.04 LTS | Firefox and Chromium are snaps there: they get the policies and are kept (only from the Snap Store; a sideloaded copy is removed). Offline bundles available; a snap can't go in a bundle, so a machine without Firefox needs a connection to get it. |
+| Fedora | 44, 45 | Packages come with dnf. nsfw-guard's ffmpeg comes from [RPM Fusion](https://rpmfusion.org/) Free, which the installer enables: Fedora's own ffmpeg-free can't decode HEVC (or H.264 without Cisco's library), so most videos would go unchecked. SELinux stays enforcing. Offline bundles available. |
 
 amd64; other architectures work without ExtensionGuard and need to be online
 for packages. Other distributions are refused unless you pass `--force`.
@@ -74,7 +75,7 @@ Every change runs on GitHub Actions in real virtual machines (KVM) booted from
 each OS's official cloud image: a normal user runs the installer with `sudo`,
 exactly as you would, and then:
 
-- **Browsers, for real.** Chromium and Firefox (Debian's ESR, Ubuntu's snaps)
+- **Browsers, for real.** Chromium and Firefox (Debian's ESR, Ubuntu's snaps, Fedora's)
   load real sites: adult, proxy and Tor sites must be blocked, a normal site
   must load. Firefox is driven through its remote protocol and must report the
   kit's policies as active.
@@ -92,31 +93,35 @@ exactly as you would, and then:
   guard-kit 1.1.0, and, for each release, a fresh VM installing it with the
   one-line `get.sh`.
 
-What VMs can't show (real laptops, Wi-Fi, your own desktop's quirks) is what a
-check on real hardware is for, before a distro is called supported.
+On Fedora, the VMs run with SELinux enforcing, and any denial fails the test.
+
+"Supported" means it passes all of this in VMs. What VMs can't show (real
+laptops, Wi-Fi, your own desktop's quirks) hasn't been tested on hardware;
+if something behaves differently on your machine, please open an issue.
 
 ## What it installs
 
 | Layer | What it does |
 |---|---|
-| Browser policies | Chromium, Firefox ESR and Zen: BlockNSFW and Sieve force-installed, no private or guest windows, no VPN/proxy extensions, Tor/Tails sites blocked, the browser's own encrypted DNS locked off so it uses dns-guard. |
+| Browser policies | Chromium, Firefox (ESR on Debian) and Zen: BlockNSFW and Sieve force-installed, no private or guest windows, no VPN/proxy extensions, Tor/Tails sites blocked, the browser's own encrypted DNS locked off so it uses dns-guard. |
 | ExtensionGuard | Keeps those extensions installed and un-removable, and re-applies the policy if it's tampered with. |
 | dns-guard (`127.0.0.2`) | The DNS for every app: Cloudflare Families (blocks adult sites, forces Google/Bing SafeSearch) plus ~124,000 web proxies, VPN services, cloud browsers and encrypted-DNS services, subdomains included ([UT1](https://dsi.ut-capitole.fr/blacklists/) and [HaGeZi](https://github.com/hagezi/dns-blocklists) lists). Lists refresh daily. |
 | egress-guard | DNS can only leave the machine to the filtered servers; DNS-over-TLS and common VPN ports are blocked. Containers and VMs can't use other DNS either. |
 | hosts blocklist | ~8,400 adult domains in `/etc/hosts`. |
 | tor-guard | Stops and removes Tor, Tor Browser, Tor bridges, and any browser that isn't one of the managed ones, however it got there (Flatpak, Snap, AppImage, tarball, renamed). Blocks Flathub browser and Tor apps, and drops traffic to every Tor relay. |
-| apt pin | Brave, Chrome, Edge, Vivaldi, Opera, LibreWolf, Tor and similar can't be installed with apt. |
+| apt pin / dnf exclude | Brave, Chrome, Edge, Vivaldi, Opera, LibreWolf, Tor and similar can't be installed with apt or dnf (and tor-guard removes any installed another way). |
 | nsfw-guard | Checks every video on the machine with an offline classifier; explicit ones are blocked and deleted. |
 | Docker | Containers use Cloudflare Families. |
 | AI agents | A locked standing request, asking any AI assistant to decline helping weaken or get around these blocks, wherever common coding agents read their global instructions: Claude Code, Codex CLI, Gemini CLI, Qwen Code, GitHub Copilot CLI, opencode, Amp, Goose, Windsurf, Cline and Kiro. It goes to every login account and `/etc/skel`, and `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `QWEN.md` copies go in the kit's own folders. Anything else in those files is kept. |
-| tsfw-kit-check | After every `apt` run and daily, checks that every block still works and hasn't been changed, and notifies you if not. |
+| tsfw-kit-check | After every `apt` or `dnf` run and daily, checks that every block still works and hasn't been changed, and notifies you if not. |
 
 ## How it adapts
 
 The installer doesn't assume the machine looks like the one it was written on:
 
-- Each distro has a small layer (`lib/os/debian.sh`, `lib/os/ubuntu.sh`)
-  holding only what differs there; the installer reads `/etc/os-release` and
+- Each distro has a small layer (`lib/os/debian.sh`, `lib/os/ubuntu.sh`,
+  `lib/os/fedora.sh`) holding only what differs there (Fedora's packages come
+  through `lib/dnf.sh`); the installer reads `/etc/os-release` and
   loads the matching one. Everything else is shared.
 - It finds where this OS actually puts each browser and which policy folders
   it reads, and writes `/etc/tsfw-kit/browsers.json`.
