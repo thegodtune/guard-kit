@@ -62,13 +62,19 @@ def _duration(path):
 
 
 def _grab(path, t):
-    out = subprocess.run(
-        ["ffmpeg", "-v", "error", "-skip_frame", "nokey", "-ss", f"{t:.2f}", "-i", path,
-         "-frames:v", "1", "-vf", "scale=640:-2",
-         "-f", "image2pipe", "-vcodec", "png", "-"],
-        capture_output=True, timeout=30,
-    )
-    if not out.stdout:
+    # Keyframes only is fast, but finds nothing when no keyframe follows t (a
+    # short clip, or one encoded with a single keyframe to dodge this); then
+    # every frame up to t is decoded.
+    for skip in (["-skip_frame", "nokey"], []):
+        out = subprocess.run(
+            ["ffmpeg", "-v", "error", *skip, "-ss", f"{t:.2f}", "-i", path,
+             "-frames:v", "1", "-vf", "scale=640:-2",
+             "-f", "image2pipe", "-vcodec", "png", "-"],
+            capture_output=True, timeout=30,
+        )
+        if out.stdout:
+            break
+    else:
         return None
     return cv2.imdecode(np.frombuffer(out.stdout, np.uint8), cv2.IMREAD_COLOR)
 
@@ -103,6 +109,11 @@ def classify(path):
 
     screen = {k: SCREEN_THRESHOLD for k in EXPLICIT}
     frames = _frames(path, duration, int(max(4, min(SCREEN_FRAMES, duration / 2))))
+    if not frames:
+        # A video this ffmpeg can't decode (a missing codec, or a broken file)
+        # is not clean, only unchecked: no verdict, and the self-check says so.
+        return {"nsfw": False, "error": True, "stage": "decode",
+                "reason": "no frame could be decoded"}
     hits, top = _scan(frames, accurate=False, thresholds=screen)
     if hits == 0:
         return {"nsfw": False, "stage": "screen", "frames": len(frames),
