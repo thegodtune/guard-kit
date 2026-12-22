@@ -62,7 +62,9 @@ def main():
         f.write(f'user_pref("marionette.port", {PORT});\n'
                 'user_pref("browser.shell.checkDefaultBrowser", false);\n')
     p = subprocess.Popen(firefox + ["--headless", "--marionette", "-remote-allow-system-access", "--no-remote", "--profile", profile],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         # (newer Firefox takes this instead of the flag above)
+                         env=dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1"))
     try:
         m = Marionette()
         err, _ = m.call("WebDriver:NewSession", {"capabilities": {"alwaysMatch": {
@@ -70,19 +72,13 @@ def main():
         if err:
             raise SystemExit(f"NewSession: {err}")
         m.call("Marionette:SetContext", {"value": "chrome"})
-        # Newer Firefox runs privileged scripts only in a browser window's scope.
-        _, handles = m.call("WebDriver:GetChromeWindowHandles")
-        handles = handles if isinstance(handles, list) else (handles or {}).get("value", [])
-        if handles:
-            m.call("WebDriver:SwitchToWindow", {"handle": handles[0]})
         err, res = m.call("WebDriver:ExecuteScript", {
             "script": "return [Services.policies.status, Object.keys(Services.policies.getActivePolicies() || {})]",
             "args": []})
         if err:
             print("POLICIES error", err.get("message", "")[:200], flush=True)
         status, names = (res or {}).get("value", [0, []])
-        print("POLICIES", flush=True, end=" ")
-        print("active" if status == 1 else f"status={status}", " ".join(sorted(names)))
+        print("POLICIES", "active" if status == 1 else f"status={status}", " ".join(sorted(names)), flush=True)
         m.call("Marionette:SetContext", {"value": "content"})
         for url in URLS:
             err, _ = m.call("WebDriver:Navigate", {"url": url})

@@ -1,10 +1,13 @@
 # tsfw-kit
 
-Blocks pornography on a Debian machine at every layer: browsers, DNS, network,
-Tor and files on disk. It is built so that switching it off takes deliberate,
-slow effort: settings are locked, services restart themselves, the ways
-around a DNS filter (VPNs, encrypted DNS, other browsers, Tor, proxy sites)
-are closed, and there is no uninstaller.
+Blocks pornography on Linux at every layer: browsers, DNS, network, Tor and
+files on disk. Supported today: Debian and Ubuntu, with more distributions on
+the way ([Supported](#supported)).
+
+It is built so that switching it off takes deliberate, slow effort: settings
+are locked, services restart themselves, the ways around a DNS filter (VPNs,
+encrypted DNS, other browsers, Tor, proxy sites) are closed, and there is no
+uninstaller.
 
 It's for your own computer, or one you look after with its user's knowledge
 (for example a child's).
@@ -20,8 +23,8 @@ curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.s
 sudo bash get.sh
 ```
 
-`get.sh` downloads the latest release and the offline bundle for your Debian
-version, checks both against the release's `SHA256SUMS`, and runs the
+`get.sh` downloads the latest release and the offline bundle for your OS
+version (where there is one), checks both against the release's `SHA256SUMS`, and runs the
 installer, which explains what it will do and asks you to type `YES`.
 
 Options (pass them to `get.sh` or `install.sh`):
@@ -56,9 +59,41 @@ from the bundle, and the blocklists start from the snapshots in `data/`
 
 ## Supported
 
-Debian 12, 13 and 14 on amd64 (other architectures work without ExtensionGuard
-and need to be online for packages). Other distributions are refused unless
-you pass `--force`.
+| OS | Versions | Notes |
+|---|---|---|
+| Debian | 12, 13, 14 | Offline bundles available. |
+| Ubuntu | 22.04, 24.04, 26.04 LTS | Firefox and Chromium are snaps there: they get the policies and are kept (only from the Snap Store; a sideloaded copy is removed). Needs a connection to install, for now. |
+
+amd64; other architectures work without ExtensionGuard and need to be online
+for packages. Other distributions are refused unless you pass `--force`.
+More are on the way, each added only once it passes the tests below.
+
+## How it's tested
+
+Every change runs on GitHub Actions in real virtual machines (KVM) booted from
+each OS's official cloud image: a normal user runs the installer with `sudo`,
+exactly as you would, and then:
+
+- **Browsers, for real.** Chromium and Firefox (Debian's ESR, Ubuntu's snaps)
+  load real sites: adult, proxy and Tor sites must be blocked, a normal site
+  must load. Firefox is driven through its remote protocol and must report the
+  kit's policies as active.
+- **A desktop session** on a virtual screen: the managed browsers open real
+  windows and must stay open; Firefox downloaded from mozilla.org and run from
+  the home folder must be stopped and removed.
+- **nsfw-guard end to end**, with generated clean videos: a new video must be
+  noticed, checked and kept; a player opening an unchecked video must be paused,
+  checked, and let play. (No explicit material is used in testing.)
+- **AI agents' standing request** in place, locked, without losing anyone's own
+  notes, and safe against symlink tricks.
+- **Social media** blocked exactly as chosen.
+- Then a **reboot**, everything again, and a **re-install** on the protected
+  machine. Also: a fully **offline** install from the bundle, an **upgrade** from
+  guard-kit 1.1.0, and, for each release, a fresh VM installing it with the
+  one-line `get.sh`.
+
+What VMs can't show (real laptops, Wi-Fi, your own desktop's quirks) is what a
+check on real hardware is for, before a distro is called supported.
 
 ## What it installs
 
@@ -80,6 +115,9 @@ you pass `--force`.
 
 The installer doesn't assume the machine looks like the one it was written on:
 
+- Each distro has a small layer (`lib/os/debian.sh`, `lib/os/ubuntu.sh`)
+  holding only what differs there; the installer reads `/etc/os-release` and
+  loads the matching one. Everything else is shared.
 - It finds where this OS actually puts each browser and which policy folders
   it reads, and writes `/etc/tsfw-kit/browsers.json`.
 - It configures DNS through whatever manages it here (NetworkManager,
@@ -88,7 +126,7 @@ The installer doesn't assume the machine looks like the one it was written on:
   Families, which still blocks adult sites. It never leaves DNS unfiltered.
 - Each step is check → apply → verify. A step that can't be done is reported
   and the rest still install; the summary lists what's degraded and why.
-- Missing packages come from the offline bundle first, the Debian mirrors
+- Missing packages come from the offline bundle first, the OS's mirrors
   second; Python packages from the bundle's wheels for this Python version,
   PyPI second.
 

@@ -235,8 +235,11 @@ desktop_checks() {
   ssh_ 'pgrep -u tester -f firefox >/dev/null' && pass "desktop: Firefox window stays open" || fail "desktop: Firefox window was closed"
   ssh_ 'pkill -u tester -f "chromium|chrome|firefox"; sleep 3' || true
   ssh_ '[ -x ~/apps/firefox/firefox ] && { DISPLAY=:99 setsid nohup ~/apps/firefox/firefox --no-remote about:blank >/dev/null 2>&1 < /dev/null & sleep 30; }' || true
-  ssh_ '! pgrep -u tester -f "apps/firefo[x]" >/dev/null && [ ! -e ~/apps/firefox ] && sudo journalctl -u tor-guard --no-pager | grep -qE "blocked pid [0-9]+ /home/tester/apps/firefox/firefox(-bin)?: unmanaged browser"' \
-    && pass "desktop: Firefox from mozilla.org stopped and removed" || fail "desktop: unmanaged Firefox kept running or wasn't removed"
+  ssh_ 'pgrep -u tester -af "apps/firefo[x]"; ls -la ~/apps 2>&1; sudo journalctl -u tor-guard --no-pager | grep "apps/firefox"' > "$LOGS/desktop-unmanaged.txt" 2>&1 || true
+  ssh_ 'sudo journalctl -u tor-guard --no-pager | grep -qE "blocked pid [0-9]+ /home/tester/apps/firefox/firefox(-bin)?: unmanaged browser"' \
+    && pass "desktop: tor-guard stopped Firefox from mozilla.org" || fail "desktop: tor-guard didn't stop the unmanaged Firefox"
+  ssh_ '! pgrep -u tester -f "apps/firefo[x]" >/dev/null' && pass "desktop: no unmanaged Firefox process left" || fail "desktop: unmanaged Firefox processes left: $(grep -c apps/firefox "$LOGS/desktop-unmanaged.txt")"
+  ssh_ '[ ! -e ~/apps/firefox ]' && pass "desktop: its folder was removed" || fail "desktop: its folder is still there"
   ssh_ 'pkill Xvfb' || true
 }
 
