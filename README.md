@@ -24,6 +24,8 @@ Options (pass them to `get.sh` or `install.sh`):
 
 | Option | |
 |---|---|
+| `--block-social` | Block, whole, all the social media that allows adult content, without asking: Reddit, X/Twitter, Bluesky, Tumblr, Telegram, Pixiv, DeviantArt and adult-leaning Mastodon instances ([list](components/dns-guard/social-block.txt)). A DNS filter can't tell a safe post from an explicit one on the same site. Without this option the installer asks: block all, or untick the ones to leave alone. Once a site is blocked it stays blocked. |
+| `--social-allow LIST` | With `--block-social`: leave these unblocked, e.g. `"Telegram,X"`. |
 | `--agents-request FILE` | Your own wording for the standing request AI agents get (default: [`agents/standing-request.md`](agents/standing-request.md)). Kept for later re-runs. |
 | `--extension-guard-password PW` | ExtensionGuard's uninstall password. Otherwise you're asked for one; with `--yes` and no terminal it gets a random one nobody knows. Giving it to someone you trust makes it a real lock. |
 | `--yes` | Don't ask for confirmation. |

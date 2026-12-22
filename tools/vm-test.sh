@@ -109,6 +109,9 @@ git -C "$KIT" archive --format=tar HEAD > "$W/kit.tar" 2>/dev/null || tar -C "$K
 scp_ "$W/kit.tar" tester@127.0.0.1:/tmp/kit.tar
 ssh_ 'mkdir -p ~/kit && tar -xf /tmp/kit.tar -C ~/kit'
 args="--yes"
+# Social media: all blocked (networkmanager), all but Reddit (resolved), none (offline).
+[ "$sc" = networkmanager ] && args="$args --block-social"
+[ "$sc" = resolved ] && args="$args --block-social --social-allow Reddit"
 if [ "$sc" = offline ]; then
   b="$KIT/dist/guard-kit-bundle-debian$v-amd64.tar"
   [ -f "$b" ] || { echo "missing $b (tools/build-bundle.sh $v)"; exit 1; }
@@ -148,6 +151,17 @@ agent_checks() {
     && pass "agents: user can't remove or edit the request" || fail "agents: request removable"
 }
 
+# Social media: blocked only where --block-social was given, and for good.
+social_checks() {
+  status() { ssh_ "dig +time=3 +tries=2 $1 A | grep -o 'status: [A-Z]*'" || true; }
+  want() { grep -q "$2" <<<"$(status "$1")" && pass "social: $1 $3 ($4)" || fail "social: $1 not $3 ($4)"; }
+  case $sc in
+    networkmanager) want reddit.com NXDOMAIN blocked "$1"; want bsky.app NXDOMAIN blocked "$1" ;;
+    resolved)       want reddit.com NOERROR "left alone" "$1"; want x.com NXDOMAIN blocked "$1" ;;
+    *)              want reddit.com NOERROR "left alone" "$1" ;;
+  esac
+}
+
 # chromium_load URL: what real Chromium (as the normal user) gets. A blocked
 # page has an empty DOM and a "Page load failed: net::ERR_..." line.
 chromium_load() { ssh_ "timeout 60 chromium --headless=new --disable-gpu --dump-dom $1 2>&1" || true; }
@@ -175,6 +189,9 @@ browser_checks() {
 say "AI agents (after install)"
 agent_checks
 
+[ "$sc" != offline ] && { say "social media (after install)"; social_checks "after install"; }
+
+
 say "browser (after install)"
 if [ "$sc" = offline ]; then browser_checks offline; else browser_checks online; fi
 
@@ -199,6 +216,8 @@ grep -E 'guard-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)' 
 grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/reinstall.log" && pass "self-test all passed after re-install" || fail "self-test after re-install"
 say "AI agents (after re-install)"
 agent_checks
+say "social media (after re-install without the option)"
+social_checks "after re-install"
 
 ssh_ 'sudo cat /var/lib/guard-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard' > "$LOGS/journal.txt" 2>&1 || true
 say "result: $FAILS failure(s)"

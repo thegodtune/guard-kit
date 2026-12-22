@@ -1,0 +1,35 @@
+# Social media that allows adult content, blocked whole (a DNS filter can't
+# tell a safe post from an explicit one on the same site). The installer asks
+# which to block; each "## Name" is one choice. Every name also blocks all of
+# its subdomains.
+## Reddit
+reddit.com
+redd.it
+redditmedia.com
+redditstatic.com
+reddituploads.com
+## X
+x.com
+twitter.com
+t.co
+twimg.com
+## Bluesky
+bsky.app
+bsky.social
+bsky.network
+## Tumblr
+tumblr.com
+## Telegram
+telegram.org
+telegram.me
+t.me
+## Pixiv
+pixiv.net
+pximg.net
+## DeviantArt
+deviantart.com
+deviantart.net
+## Mastodon
+mastodon.social
+pawoo.net
+baraag.net

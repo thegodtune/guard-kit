@@ -113,6 +113,20 @@ def checks(cfg):
         check("nftables dns_guard (DoH servers, container DNS)", "inet dns_guard" in tables)
         st, _ = dig("croxyproxy.com", resolver())
         check("system DNS goes through dns-guard (proxy sites blocked)", st == "NXDOMAIN", st)
+        groups = cfg.get("social_groups", [])
+        if groups:
+            names, g = {}, None
+            for l in (read(os.path.join(kit, "components/dns-guard/social-block.txt")) or b"").decode().splitlines():
+                if l.startswith("## "):
+                    g = l[3:].strip()
+                elif l.strip() and not l.startswith("#") and g in groups:
+                    names.setdefault(g, []).append(l.strip())
+            have = (read("/etc/dns-guard/social-block.txt") or b"").decode().split()
+            missing = [n for g in groups for n in names.get(g, []) if n not in have]
+            check(f"social media list ({', '.join(groups)})", not missing, ", ".join(missing[:5]))
+            first = names.get(groups[0], [""])[0]
+            st, _ = dig(first, resolver())
+            check(f"social media blocked ({first})", st == "NXDOMAIN", st)
     if "autocheck" in comps:
         service("guard-kit-check.timer")
     if "docker" in comps and os.path.exists("/etc/docker"):
