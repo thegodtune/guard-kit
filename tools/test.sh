@@ -4,7 +4,7 @@
 #   SCENARIO: static   - plain /etc/resolv.conf, online, no bundle
 #             offline  - no network at all, packages from the bundle
 #             nm       - NetworkManager manages DNS, online
-# Needs dist/guard-kit-bundle-debianN-amd64.tar for "offline".
+# Needs dist/tsfw-kit-bundle-debianN-amd64.tar for "offline".
 set -uo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
 if [ "${1:-}" = --clean ]; then
@@ -21,7 +21,7 @@ fi
 v=$1; sc=$2
 case $v in 12) img=debian:bookworm ;; 13) img=debian:trixie ;; 14) img=debian:forky ;; esac
 extra=""; [ "$sc" = nm ] && extra="network-manager"
-tag="guard-kit-test:$v-$sc"; name="gk-$v-$sc"
+tag="tsfw-kit-test:$v-$sc"; name="gk-$v-$sc"
 docker build -q -t "$tag" - >/dev/null <<DOCKER
 FROM $img
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends systemd systemd-sysv dbus ca-certificates curl $extra >/dev/null && rm -rf /var/lib/apt/lists/*
@@ -37,7 +37,7 @@ docker exec "$name" timeout 60 systemctl is-system-running --wait >/dev/null 2>&
 tar -C "$KIT" --exclude=.git --exclude=dist --exclude=__pycache__ -cf - . | docker exec -i "$name" bash -c 'mkdir -p /kit && tar -C /kit -xf -'
 args=(--yes)
 if [ "$sc" = offline ]; then
-  docker exec -i "$name" bash -c 'mkdir -p /usb/guard-kit-bundle-debian'"$v"'-amd64 && tar -C /usb/guard-kit-bundle-debian'"$v"'-amd64 -xf -' < "$KIT/dist/guard-kit-bundle-debian$v-amd64.tar"
+  docker exec -i "$name" bash -c 'mkdir -p /usb/tsfw-kit-bundle-debian'"$v"'-amd64 && tar -C /usb/tsfw-kit-bundle-debian'"$v"'-amd64 -xf -' < "$KIT/dist/tsfw-kit-bundle-debian$v-amd64.tar"
   docker network disconnect bridge "$name"
   args+=(--bundle /usb)
 fi

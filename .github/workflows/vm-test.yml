@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         debian: [12, 13, 14]
-        scenario: [offline, networkmanager, resolved]
+        scenario: [offline, networkmanager, resolved, upgrade]
     name: Debian ${{ matrix.debian }} / ${{ matrix.scenario }}
     steps:
       - uses: actions/checkout@v4

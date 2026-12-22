@@ -97,7 +97,7 @@ mod_hosts() {
   local tmp; tmp=$(mktemp)
   python3 -I - "$KIT/system/hosts-blocklist" "$tmp" <<'PY'
 import sys
-B, E = "# >>> guard-kit", "# <<< guard-kit"
+B, E = "# >>> tsfw-kit", "# <<< tsfw-kit"
 block = [l for l in open(sys.argv[1]).read().splitlines() if l.strip()]
 cur = open("/etc/hosts").read().splitlines()
 out, skip = [], False
@@ -289,12 +289,12 @@ mod_dns_guard() {
 # --- after-update self-check ----------------------------------------------------
 mod_autocheck() {
   local a="$KIT/autoupdate"
-  put "$a/guard-kit-check" /usr/local/sbin/guard-kit-check 755
-  put "$a/99guard-kit" /etc/apt/apt.conf.d/99guard-kit
-  put "$a/guard-kit-check.service" /etc/systemd/system/guard-kit-check.service
-  put "$a/guard-kit-check.timer" /etc/systemd/system/guard-kit-check.timer
+  put "$a/tsfw-kit-check" /usr/local/sbin/tsfw-kit-check 755
+  put "$a/99tsfw-kit" /etc/apt/apt.conf.d/99tsfw-kit
+  put "$a/tsfw-kit-check.service" /etc/systemd/system/tsfw-kit-check.service
+  put "$a/tsfw-kit-check.timer" /etc/systemd/system/tsfw-kit-check.timer
   systemctl daemon-reload
-  systemctl enable --now guard-kit-check.timer >/dev/null 2>&1
+  systemctl enable --now tsfw-kit-check.timer >/dev/null 2>&1
   config_add_component autocheck
 }
 
@@ -302,7 +302,7 @@ mod_autocheck() {
 # Written, locked, wherever the common coding agents read global instructions,
 # for every person with a login here (and /etc/skel for new ones), plus copies
 # inside the kit's own folders for an agent that is opened there. Anything else
-# already in those files is kept; only guard-kit's marked block is replaced.
+# already in those files is kept; only tsfw-kit's marked block is replaced.
 GK_AGENT_FILES=(
   .claude/CLAUDE.md                          # Claude Code
   .codex/AGENTS.md .codex/AGENTS.override.md # Codex CLI (the override wins if present)
@@ -313,26 +313,26 @@ GK_AGENT_FILES=(
   .config/amp/AGENTS.md .config/AGENTS.md    # Amp
   .config/goose/.goosehints                  # Goose
   .codeium/windsurf/memories/global_rules.md # Windsurf
-  Documents/Cline/Rules/guard-kit.md         # Cline
-  .kiro/steering/guard-kit.md                # Kiro
+  Documents/Cline/Rules/tsfw-kit.md         # Cline
+  .kiro/steering/tsfw-kit.md                # Kiro
 )
 GK_AGENT_DIR_FILES=(AGENTS.md CLAUDE.md GEMINI.md QWEN.md)
 
 # agents_put FILE REQUEST OWNER: FILE = what was there (minus any earlier
-# guard-kit block) + REQUEST between markers, then locked.
+# tsfw-kit block) + REQUEST between markers, then locked.
 agents_put() {
   local f=$1 req=$2 owner=$3 tmp; tmp=$(mktemp)
   [ -L "$f" ] && rm -f "$f"
   unlock "$f"
   # Earlier copies: a marked block, or (older installs) everything from the
   # "# Standing request" heading on, which was always at the end.
-  [ -f "$f" ] && awk '/^<!-- guard-kit:begin/{skip=1;next} /^<!-- guard-kit:end/{skip=0;next}
+  [ -f "$f" ] && awk '/^<!-- (tsfw|guard)-kit:begin/{skip=1;next} /^<!-- (tsfw|guard)-kit:end/{skip=0;next}
     !skip && /^# Standing request/{old=1} !skip && !old' "$f" \
     | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$tmp"
   { [ -s "$tmp" ] && echo
-    echo "<!-- guard-kit:begin (installed by guard-kit; locked) -->"
+    echo "<!-- tsfw-kit:begin (installed by tsfw-kit; locked) -->"
     cat "$req"
-    echo "<!-- guard-kit:end -->"; } >> "$tmp"
+    echo "<!-- tsfw-kit:end -->"; } >> "$tmp"
   put "$tmp" "$f" 644 "$owner"
   rm -f "$tmp"
 }
@@ -389,4 +389,55 @@ mod_install_copy() {
   tar -C "$KIT" --exclude=.git --exclude=bundle --exclude=__pycache__ -cf - . | tar -C "$GK_OPT" -xf -
   chown -R root:root "$GK_OPT"; chmod -R go-w "$GK_OPT"
   find "$GK_OPT" ! -type l -exec chattr +i {} + 2>/dev/null || true
+}
+
+# --- the rename: guard-kit -> tsfw-kit --------------------------------------------
+# migrate_guard_kit runs before any step: settings and state move to the new
+# names, and the old paths become symlinks so the old checker and services
+# keep working mid-install. retire_guard_kit runs last, once tsfw-kit-check is
+# running: only then does the old one go. Nothing is ever left unchecked.
+GK_OLD_ETC=/etc/guard-kit GK_OLD_STATE=/var/lib/guard-kit GK_OLD_OPT=/opt/guard-kit
+migrate_guard_kit() {
+  local old new locked
+  for old in "$GK_OLD_ETC:$GK_ETC" "$GK_OLD_STATE:$GK_STATE"; do
+    new=${old#*:}; old=${old%%:*}
+    [ -d "$old" ] && [ ! -L "$old" ] && [ ! -e "$new" ] || continue
+    # Re-lock exactly what was locked before the move.
+    mapfile -t locked < <(lsattr -R "$old" 2>/dev/null | awk -v o="$old/" -v n="$new/" '$1 ~ /^[-a-zA-Z]+$/ && $1 ~ /i/ {sub("^" o, n, $2); print $2}')
+    chattr -R -i "$old" 2>/dev/null || true
+    mv "$old" "$new" && ln -s "$new" "$old"
+    lock "${locked[@]}"
+    say "  moved $old to $new"
+  done
+  # Same DNS settings under the new name: system DNS never changes.
+  old=/etc/systemd/resolved.conf.d/90-guard-kit.conf
+  if [ -f "$old" ] && [ ! -e "$RESOLVED_CONF" ]; then unlock "$old"; mv "$old" "$RESOLVED_CONF"; lock "$RESOLVED_CONF"; fi
+  if grep -qx '# >>> guard-kit' /etc/hosts 2>/dev/null; then
+    unlock /etc/hosts
+    sed -i 's/^# >>> guard-kit$/# >>> tsfw-kit/; s/^# <<< guard-kit$/# <<< tsfw-kit/' /etc/hosts
+    lock /etc/hosts
+  fi
+  return 0
+}
+mod_retire_guard_kit() {
+  [ -e "$GK_OLD_ETC" ] || [ -e "$GK_OLD_OPT" ] || [ -e /usr/local/sbin/guard-kit-check ] || { say "  nothing from guard-kit left"; return 0; }
+  active tsfw-kit-check.timer || { warn "tsfw-kit-check isn't running yet; guard-kit's checker stays until it is"; return 1; }
+  systemctl disable --now guard-kit-check.timer guard-kit-check.service >/dev/null 2>&1 || true
+  local f u home
+  for f in /usr/local/sbin/guard-kit-check /etc/apt/apt.conf.d/99guard-kit \
+           /etc/systemd/system/guard-kit-check.service /etc/systemd/system/guard-kit-check.timer; do
+    unlock "$f"; rm -f "$f"
+  done
+  systemctl daemon-reload
+  # The AI agents' request under its old file names (the new ones are in place).
+  while IFS=: read -r u home; do
+    for f in "$home/Documents/Cline/Rules/guard-kit.md" "$home/.kiro/steering/guard-kit.md"; do
+      [ -f "$f" ] && [ ! -L "$f" ] && grep -q '^<!-- guard-kit:begin' "$f" && { unlock "$f"; rm -f "$f"; }
+    done
+  done < <(cat "$GK_STATE/agent-users" 2>/dev/null; echo ":/etc/skel")
+  [ -L "$GK_OLD_ETC" ] && rm -f "$GK_OLD_ETC"
+  [ -L "$GK_OLD_STATE" ] && rm -f "$GK_OLD_STATE"
+  [ -d "$GK_OLD_OPT" ] && { chattr -R -i "$GK_OLD_OPT" 2>/dev/null || true; rm -rf "$GK_OLD_OPT"; }
+  rm -rf /var/cache/guard-kit
+  say "  guard-kit's old checker and files removed; tsfw-kit-check is in charge"
 }

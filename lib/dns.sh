@@ -5,7 +5,7 @@
 
 FAMILY_DNS=(1.1.1.3 1.0.0.3 2606:4700:4700::1113 2606:4700:4700::1003)
 NM_CONF=/etc/NetworkManager/conf.d/99-cloudflare-family.conf
-RESOLVED_CONF=/etc/systemd/resolved.conf.d/90-guard-kit.conf
+RESOLVED_CONF=/etc/systemd/resolved.conf.d/90-tsfw-kit.conf
 
 resolver() { awk '/^nameserver/{print $2; exit}' /etc/resolv.conf 2>/dev/null; }
 
@@ -27,7 +27,7 @@ _write_static() {
   fi
   unlock "$target"
   [ -L "$target" ] && rm -f "$target"
-  { echo "# guard-kit: filtered DNS only"; for s; do echo "nameserver $s"; done; } > "$target"
+  { echo "# tsfw-kit: filtered DNS only"; for s; do echo "nameserver $s"; done; } > "$target"
   if [ "$target" != /etc/resolv.conf ]; then
     systemctl restart tailscaled 2>/dev/null || true
   elif ! mountpoint -q /etc/resolv.conf 2>/dev/null; then

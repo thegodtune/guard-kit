@@ -39,7 +39,7 @@ dns_backends() {
 }
 
 # detect_browsers: record where this OS puts each managed browser and which
-# policy folders it reads, in /etc/guard-kit/browsers.json. tor-guard lets
+# policy folders it reads, in /etc/tsfw-kit/browsers.json. tor-guard lets
 # exactly these executables run; the policy modules write to exactly these folders.
 detect_browsers() {
   local tmp; tmp=$(mktemp)

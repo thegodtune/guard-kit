@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the offline bundles, one per Debian version, in clean containers:
-#   tools/build-bundle.sh [12 13 14]   ->   dist/guard-kit-bundle-debianN-amd64.tar
+#   tools/build-bundle.sh [12 13 14]   ->   dist/tsfw-kit-bundle-debianN-amd64.tar
 # Each holds every .deb the installer may need (with the dependencies a minimal
 # Debian lacks) and the Python wheels for nsfw-guard on that version's Python.
 set -euo pipefail
@@ -20,8 +20,8 @@ for v in "${@:-12 13 14}"; do
     python3 -m venv /v
     /v/bin/pip download -q -d /b/wheels -r /req.txt 2>/dev/null || /v/bin/pip download -q -d /b/wheels nudenet==3.4.2
     python3 -c "import json,sys,platform; json.dump({\"debian\": \"$V\", \"python\": platform.python_version()}, open(\"/b/meta.json\",\"w\"))"
-    tar -cf /out/guard-kit-bundle-debian$V-amd64.tar -C /b .
-    chown $(stat -c %u:%g /out) /out/guard-kit-bundle-debian$V-amd64.tar
+    tar -cf /out/tsfw-kit-bundle-debian$V-amd64.tar -C /b .
+    chown $(stat -c %u:%g /out) /out/tsfw-kit-bundle-debian$V-amd64.tar
     echo "   $(ls /b/debs/*.deb | wc -l) debs, $(ls /b/wheels | wc -l) wheels, python $(python3 -V)"'
-  ls -la "$OUT/guard-kit-bundle-debian$v-amd64.tar"
+  ls -la "$OUT/tsfw-kit-bundle-debian$v-amd64.tar"
 done

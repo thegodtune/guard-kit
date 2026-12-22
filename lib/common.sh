@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # Shared helpers for install.sh and the modules.
 
-GK_ETC=/etc/guard-kit
-GK_STATE=/var/lib/guard-kit
-GK_OPT=/opt/guard-kit
+GK_ETC=/etc/tsfw-kit
+GK_STATE=/var/lib/tsfw-kit
+GK_OPT=/opt/tsfw-kit
 GK_STATUS="$GK_STATE/install-status"   # one line per step: status|step|note
 
 say()  { printf '%s\n' "$*"; }
@@ -71,7 +71,7 @@ PY
   rm -f "$tmp"
 }
 
-# config_set KEY JSON-VALUE: record a fact in /etc/guard-kit/config.json.
+# config_set KEY JSON-VALUE: record a fact in /etc/tsfw-kit/config.json.
 config_set() {
   local tmp; tmp=$(mktemp)
   python3 -I - "$GK_ETC/config.json" "$tmp" "$1" "$2" <<'PY'

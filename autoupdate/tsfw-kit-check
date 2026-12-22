@@ -1,14 +1,14 @@
 #!/usr/bin/python3 -I
-"""guard-kit-check: is every block still working, and still as installed?
+"""tsfw-kit-check: is every block still working, and still as installed?
 
 Runs as root after every apt operation (via the apt hook), daily, and at the
 end of the installer. Only checks the components the installer recorded as
 installed, and only asks the network questions when online. Writes
-/var/lib/guard-kit/report.json; if anything fails, the machine's user gets a
+/var/lib/tsfw-kit/report.json; if anything fails, the machine's user gets a
 desktop notification. If the config says "review": true (a personal layer
 that wants it), it also drops a flag that starts that layer's review job.
 
-  guard-kit-check [--no-notify]
+  tsfw-kit-check [--no-notify]
 """
 
 import hashlib
@@ -20,8 +20,8 @@ import subprocess
 import sys
 import time
 
-ETC = "/etc/guard-kit"
-STATE = "/var/lib/guard-kit"
+ETC = "/etc/tsfw-kit"
+STATE = "/var/lib/tsfw-kit"
 REPORT = os.path.join(STATE, "report.json")
 BASELINE = os.path.join(STATE, "baseline.json")
 
@@ -79,7 +79,7 @@ def dig(name, server):
 
 def checks(cfg):
     comps = set(cfg.get("components", []))
-    kit = cfg.get("kit", "/opt/guard-kit")
+    kit = cfg.get("kit", "/opt/tsfw-kit")
     browsers = load(os.path.join(ETC, "browsers.json"), {"managed": [], "policy_dirs": {}})
     out = []
 
@@ -128,7 +128,7 @@ def checks(cfg):
             st, _ = dig(first, resolver())
             check(f"social media blocked ({first})", st == "NXDOMAIN", st)
     if "autocheck" in comps:
-        service("guard-kit-check.timer")
+        service("tsfw-kit-check.timer")
     if "docker" in comps and os.path.exists("/etc/docker"):
         dns = load("/etc/docker/daemon.json", {}).get("dns")
         check("docker DNS = Cloudflare Families", dns == ["1.1.1.3", "1.0.0.3"], dns)
@@ -221,7 +221,7 @@ def notify(user, body):
              "gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
              "--object-path", "/org/freedesktop/Notifications",
              "--method", "org.freedesktop.Notifications.Notify",
-             "guard-kit", "0", "dialog-warning", "guard-kit", body, "[]", "{}", "15000"], timeout=10)
+             "tsfw-kit", "0", "dialog-warning", "tsfw-kit", body, "[]", "{}", "15000"], timeout=10)
 
 
 def main():
@@ -242,7 +242,7 @@ def main():
     os.chmod(REPORT + ".tmp", 0o644)
     os.replace(REPORT + ".tmp", REPORT)
 
-    print(f"guard-kit-check: {len(results) - len(failed)}/{len(results)} passed"
+    print(f"tsfw-kit-check: {len(results) - len(failed)}/{len(results)} passed"
           + ("" if is_online else " (offline: network checks skipped)") + (", OS changed" if os_moved else ""))
     for r in failed:
         print(f"  FAIL {r['check']} {r['detail']}")
@@ -258,10 +258,10 @@ def main():
     user = cfg.get("user")
     if failed and user and "--no-notify" not in sys.argv:
         notify(user, "Some blocks need attention: " + "; ".join(r["check"] for r in failed[:4])
-               + (" ..." if len(failed) > 4 else "") + ". Re-running the guard-kit installer usually fixes it.")
+               + (" ..." if len(failed) > 4 else "") + ". Re-running the tsfw-kit installer usually fixes it.")
     if cfg.get("review") and user:
         pw = pwd.getpwnam(user)
-        flag_dir = os.path.join(pw.pw_dir, ".local/state/guard-kit")
+        flag_dir = os.path.join(pw.pw_dir, ".local/state/tsfw-kit")
         os.makedirs(flag_dir, exist_ok=True)
         for p in (os.path.join(pw.pw_dir, ".local/state"), flag_dir):
             os.chown(p, pw.pw_uid, pw.pw_gid)
