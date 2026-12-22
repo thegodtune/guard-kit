@@ -113,6 +113,9 @@ def checks(cfg):
         check("nftables dns_guard (DoH servers, container DNS)", "inet dns_guard" in tables)
         st, _ = dig("croxyproxy.com", resolver())
         check("system DNS goes through dns-guard (proxy sites blocked)", st == "NXDOMAIN", st)
+        if cfg.get("block_social"):
+            st, _ = dig("reddit.com", resolver())
+            check("social media blocked (reddit.com)", st == "NXDOMAIN", st)
     if "autocheck" in comps:
         service("guard-kit-check.timer")
     if "docker" in comps and os.path.exists("/etc/docker"):
@@ -168,6 +171,8 @@ def checks(cfg):
                        ("components/nsfw-guard/classifier.py", "/opt/nsfw-guard/classifier.py")],
         "extension-guard": [("components/extension-guard/extension-ids.json", "/opt/extension-guard/extension-ids.json")],
     }
+    if cfg.get("block_social"):
+        pairs["dns-guard"].append(("components/dns-guard/social-block.txt", "/etc/dns-guard/social-block.txt"))
     for comp, files in pairs.items():
         if comp in comps:
             for rel, live in files:

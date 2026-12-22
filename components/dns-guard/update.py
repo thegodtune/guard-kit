@@ -2,7 +2,8 @@
 
 Downloads the UT1 (Université Toulouse Capitole) "redirector" category - web
 proxies and anonymizers - and HaGeZi's encrypted-DNS (DoH) server lists, adds
-extra-block.txt, removes allow.txt, then writes:
+extra-block.txt (and social-block.txt, if installed), removes allow.txt,
+then writes:
 
   /var/lib/dns-guard/blocklist.conf   all blocked names, for the dns-guard dnsmasq
   /var/lib/dns-guard/doh-block.nft    the DoH servers' IPs, dropped by nftables so
@@ -161,6 +162,8 @@ def main():
     os.makedirs(STATE_DIR, mode=0o755, exist_ok=True)
     allow = read_list("allow.txt")
     extra = read_list("extra-block.txt")
+    if os.path.exists(os.path.join(CONF_DIR, "social-block.txt")):   # --block-social
+        extra |= read_list("social-block.txt")
     ut1 = source("ut1", fetch_ut1, MIN_DOMAINS)
     doh = source("doh-domains", lambda: lines(download(DOH_DOMAINS)), MIN_DOH_DOMAINS)
     ips = source("doh-ips", lambda: lines(download(DOH_IPS)), MIN_DOH_IPS)

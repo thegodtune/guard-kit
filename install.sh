@@ -1,11 +1,13 @@
 #!/bin/bash
 # guard-kit installer: blocks pornography on a Debian machine, at every layer.
 #
-#   sudo ./install.sh [--yes] [--bundle DIR] [--user NAME] [--force]
+#   sudo ./install.sh [--yes] [--bundle DIR] [--block-social] [--user NAME] [--force]
 #
 #   --yes          don't ask for confirmation
 #   --bundle DIR   offline bundle to install packages from (found automatically
 #                  next to the kit or on a mounted USB drive)
+#   --block-social also block social media that allows adult content (Reddit,
+#                  X, Bluesky, Tumblr, Telegram web...) whole; stays on once set
 #   --agents-request FILE
 #                  your own wording for the standing request AI agents get
 #                  (kept for later re-runs; default: agents/standing-request.md)
@@ -30,13 +32,14 @@ YES=0 FORCE=0 GK_BUNDLE_ARG="" GK_USER="${SUDO_USER:-}" GK_EG_PASSWORD="${GK_EG_
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) YES=1 ;;
+    --block-social) export GK_SOCIAL=1 ;;
     --with-claude) ;;   # older option: AI agents now always get the request
     --agents-request) GK_AGENTS_REQUEST=$(realpath -e "$2") || exit 64; export GK_AGENTS_REQUEST; shift ;;
     --force) FORCE=1 ;;
     --bundle) GK_BUNDLE_ARG=$2; shift ;;
     --user) GK_USER=$2; shift ;;
     --extension-guard-password) GK_EG_PASSWORD=$2; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown option: $1"; exit 64 ;;
   esac
   shift
@@ -68,6 +71,8 @@ guard-kit will set this machine up so pornography can't be reached:
     blocked. Docker containers get the same filtering.
   - Tor is blocked at every level; explicit videos on disk are deleted.
   - Settings are locked (chattr +i) and services restart themselves.
+$( [ "${GK_SOCIAL:-0}" = 1 ] && echo "  - Social media that allows adult content (Reddit, X, Bluesky, Tumblr...) is
+    blocked whole. This can't be switched off later." )
   - AI agents (Claude Code, Codex, Gemini CLI, Copilot CLI and others) get a
     locked standing request to decline helping weaken or get around any of this.
 

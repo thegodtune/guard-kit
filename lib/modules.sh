@@ -247,6 +247,12 @@ mod_dns_guard() {
   local c="$KIT/components/dns-guard" f
   put "$c/update.py" /opt/dns-guard/update.py
   for f in dnsmasq.conf extra-block.txt allow.txt; do put "$c/$f" "/etc/dns-guard/$f"; done
+  # Social media (--block-social): once on, it stays on for every later re-run.
+  if [ "${GK_SOCIAL:-0}" = 1 ] || [ -f "$GK_ETC/block-social" ]; then
+    put "$c/social-block.txt" /etc/dns-guard/social-block.txt
+    : | write "$GK_ETC/block-social"
+    config_set block_social true
+  fi
   for f in dns-guard.service dns-guard-update.service dns-guard-update.timer; do put "$c/$f" "/etc/systemd/system/$f"; done
   # Seed the lists (used when offline, replaced by the daily refresh online).
   install -d -m 755 /var/lib/dns-guard
