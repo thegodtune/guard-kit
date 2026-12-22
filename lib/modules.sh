@@ -4,11 +4,10 @@
 
 # --- packages -----------------------------------------------------------------
 mod_packages() {
-  pkg_ensure nftables dnsmasq-base "bind9-dnsutils|dnsutils" python3 python3-venv e2fsprogs ca-certificates
+  # ffmpeg: nsfw-guard reads every video with ffprobe and ffmpeg; without them it can check nothing.
+  pkg_ensure nftables dnsmasq-base "bind9-dnsutils|dnsutils" python3 python3-venv e2fsprogs ca-certificates ffmpeg
   # A browser the policies manage, if the machine has none at all.
-  if ! installed firefox-esr && ! installed firefox && ! installed chromium; then
-    pkg_ensure firefox-esr
-  fi
+  os_ensure_browser
   have python3 || { warn "python3 missing: most guards cannot run"; return 1; }
 }
 

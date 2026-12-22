@@ -14,8 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        debian: [12, 13, 14]
-    name: get.sh on Debian ${{ matrix.debian }}
+        os: [12, 13, 14, ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
+    name: get.sh on ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -25,13 +25,19 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Install QEMU
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 qemu-utils genisoimage >/dev/null
+          # The runner's apt mirror sometimes stalls: short timeouts, three tries.
+          o="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          for i in 1 2 3; do
+            timeout 180 sudo apt-get $o update -qq &&
+              timeout 240 sudo apt-get $o install -y -qq qemu-system-x86 qemu-utils genisoimage >/dev/null && exit 0
+            echo "apt attempt $i stalled or failed; retrying"; sleep 10
+          done
+          exit 1
       - name: Install the release in a VM
-        run: tools/vm-test.sh ${{ matrix.debian }} release
+        run: tools/vm-test.sh ${{ matrix.os }} release
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: release-logs-${{ matrix.debian }}
+          name: release-logs-${{ matrix.os }}
           path: vm-logs/

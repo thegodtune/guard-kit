@@ -14,9 +14,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        debian: [12, 13, 14]
+        os: ["12", "13", "14"]
         scenario: [offline, networkmanager, resolved, upgrade]
-    name: Debian ${{ matrix.debian }} / ${{ matrix.scenario }}
+        include:
+          # Ubuntu LTS, with its snap Firefox and Chromium (no guard-kit
+          # upgrades there: guard-kit never supported Ubuntu).
+          - {os: ubuntu-22.04, scenario: offline}
+          - {os: ubuntu-24.04, scenario: offline}
+          - {os: ubuntu-26.04, scenario: offline}
+          - {os: ubuntu-22.04, scenario: networkmanager}
+          - {os: ubuntu-22.04, scenario: resolved}
+          - {os: ubuntu-24.04, scenario: networkmanager}
+          - {os: ubuntu-24.04, scenario: resolved}
+          - {os: ubuntu-26.04, scenario: networkmanager}
+          - {os: ubuntu-26.04, scenario: resolved}
+    name: ${{ matrix.os }} / ${{ matrix.scenario }}
     steps:
       - uses: actions/checkout@v4
 
@@ -28,27 +40,34 @@ jobs:
           ls -l /dev/kvm
 
       - name: Install QEMU
+        timeout-minutes: 15
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 qemu-utils genisoimage >/dev/null
+          # The runner's apt mirror sometimes stalls: short timeouts, three tries.
+          o="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          for i in 1 2 3; do
+            timeout 180 sudo apt-get $o update -qq &&
+              timeout 240 sudo apt-get $o install -y -qq qemu-system-x86 qemu-utils genisoimage >/dev/null && exit 0
+            echo "apt attempt $i stalled or failed; retrying"; sleep 10
+          done
+          exit 1
 
-      - name: Cache the Debian cloud image
+      - name: Cache the cloud image
         uses: actions/cache@v4
         with:
           path: vm-work/images
-          key: debian-${{ matrix.debian }}-cloud-${{ github.run_id }}
-          restore-keys: debian-${{ matrix.debian }}-cloud-
+          key: img-${{ matrix.os }}-cloud-${{ github.run_id }}
+          restore-keys: img-${{ matrix.os }}-cloud-
 
       - name: Build the offline bundle
         if: matrix.scenario == 'offline'
-        run: tools/build-bundle.sh ${{ matrix.debian }}
+        run: tools/build-bundle.sh ${{ matrix.os }}
 
       - name: Test in a VM
-        run: tools/vm-test.sh ${{ matrix.debian }} ${{ matrix.scenario }}
+        run: tools/vm-test.sh ${{ matrix.os }} ${{ matrix.scenario }}
 
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: vm-logs-${{ matrix.debian }}-${{ matrix.scenario }}
+          name: vm-logs-${{ matrix.os }}-${{ matrix.scenario }}
           path: vm-logs/

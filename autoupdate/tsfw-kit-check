@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import pwd
+import shutil
 import socket
 import subprocess
 import sys
@@ -100,6 +101,8 @@ def checks(cfg):
         service("ExtensionGuard")
     if "nsfw-guard" in comps:
         service("nsfw-guard")
+        missing = [t for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
+        check("ffmpeg and ffprobe (nsfw-guard reads videos with them)", not missing, ", ".join(missing))
     if "tor-guard" in comps:
         service("tor-guard")
         check("nftables tor_guard", "inet tor_guard" in tables)

@@ -5,7 +5,7 @@
 # find_bundle: sets GK_BUNDLE to the offline bundle for this OS, if one exists.
 # Looked for in --bundle DIR, next to the kit, and on mounted drives.
 find_bundle() {
-  local name="debian${GK_OS_VERSION}-${GK_ARCH}" d
+  local name="${GK_OS_ID}${GK_OS_VERSION}-${GK_ARCH}" d
   GK_BUNDLE=""
   # (guard-kit-bundle-*: the same bundles from before the rename)
   for d in "${GK_BUNDLE_ARG:-}" "$KIT/bundle/$name" "$KIT/../tsfw-kit-bundle-$name" "$KIT/../guard-kit-bundle-$name" \
@@ -58,7 +58,7 @@ pkg_ensure() {
 
   missing=(); for p in "${want[@]}"; do installed "$p" || missing+=("$p"); done
   if [ ${#missing[@]} -gt 0 ] && online; then
-    say "  installing from the Debian mirrors: ${missing[*]}"
+    say "  installing from the ${GK_OS_NAME:-Debian} mirrors: ${missing[*]}"
     apt-get update -qq || true
     for p in "${missing[@]}"; do apt-get install -y -q --no-install-recommends "$p" || true; done
   fi

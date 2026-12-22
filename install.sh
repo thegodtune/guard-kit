@@ -59,8 +59,9 @@ GK_HOME=""; [ -n "$GK_USER" ] && GK_HOME=$(getent passwd "$GK_USER" | cut -d: -f
 export GK_USER GK_HOME
 
 detect_os
+load_os_layer
 if ! os_supported; then
-  echo "This kit is tested on Debian 12, 13 and 14; this is ${GK_OS_ID} ${GK_OS_VERSION}."
+  echo "This kit is tested on Debian 12, 13 and 14 and Ubuntu 22.04, 24.04 and 26.04; this is ${GK_OS_ID} ${GK_OS_VERSION}."
   [ $FORCE = 1 ] || { echo "Nothing was changed. Use --force to try anyway."; exit 1; }
 fi
 
@@ -131,7 +132,7 @@ install -d -m 755 "$GK_ETC" "$GK_STATE"
 : > "$GK_STATUS"
 find_bundle
 say ""
-say "OS: Debian $GK_OS_VERSION ($GK_ARCH)  |  network: $(online && echo online || echo offline)  |  bundle: ${GK_BUNDLE:-none}"
+say "OS: ${GK_OS_NAME:-$GK_OS_ID} $GK_OS_VERSION ($GK_ARCH)  |  network: $(online && echo online || echo offline)  |  bundle: ${GK_BUNDLE:-none}"
 
 step "packages"                         mod_packages
 step "detect browsers"                  mod_detect
