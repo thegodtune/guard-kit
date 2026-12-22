@@ -25,8 +25,14 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Install QEMU
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 qemu-utils genisoimage >/dev/null
+          # The runner's apt mirror sometimes stalls: short timeouts, three tries.
+          o="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          for i in 1 2 3; do
+            timeout 180 sudo apt-get $o update -qq &&
+              timeout 240 sudo apt-get $o install -y -qq qemu-system-x86 qemu-utils genisoimage >/dev/null && exit 0
+            echo "apt attempt $i stalled or failed; retrying"; sleep 10
+          done
+          exit 1
       - name: Install the release in a VM
         run: tools/vm-test.sh ${{ matrix.debian }} release
       - name: Keep the logs
