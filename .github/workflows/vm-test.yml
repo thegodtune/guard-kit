@@ -14,9 +14,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        debian: [12, 13, 14]
+        os: ["12", "13", "14"]
         scenario: [offline, networkmanager, resolved, upgrade]
-    name: Debian ${{ matrix.debian }} / ${{ matrix.scenario }}
+        include:
+          # Ubuntu LTS, with its snap Firefox and Chromium. (No offline bundles
+          # or guard-kit upgrades there yet.)
+          - {os: ubuntu-22.04, scenario: networkmanager}
+          - {os: ubuntu-22.04, scenario: resolved}
+          - {os: ubuntu-24.04, scenario: networkmanager}
+          - {os: ubuntu-24.04, scenario: resolved}
+          - {os: ubuntu-26.04, scenario: networkmanager}
+          - {os: ubuntu-26.04, scenario: resolved}
+    name: ${{ matrix.os }} / ${{ matrix.scenario }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,23 +41,23 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86 qemu-utils genisoimage >/dev/null
 
-      - name: Cache the Debian cloud image
+      - name: Cache the cloud image
         uses: actions/cache@v4
         with:
           path: vm-work/images
-          key: debian-${{ matrix.debian }}-cloud-${{ github.run_id }}
-          restore-keys: debian-${{ matrix.debian }}-cloud-
+          key: img-${{ matrix.os }}-cloud-${{ github.run_id }}
+          restore-keys: img-${{ matrix.os }}-cloud-
 
       - name: Build the offline bundle
         if: matrix.scenario == 'offline'
-        run: tools/build-bundle.sh ${{ matrix.debian }}
+        run: tools/build-bundle.sh ${{ matrix.os }}
 
       - name: Test in a VM
-        run: tools/vm-test.sh ${{ matrix.debian }} ${{ matrix.scenario }}
+        run: tools/vm-test.sh ${{ matrix.os }} ${{ matrix.scenario }}
 
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: vm-logs-${{ matrix.debian }}-${{ matrix.scenario }}
+          name: vm-logs-${{ matrix.os }}-${{ matrix.scenario }}
           path: vm-logs/

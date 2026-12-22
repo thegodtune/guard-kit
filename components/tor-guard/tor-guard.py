@@ -101,9 +101,13 @@ MANAGED_BROWSERS = {
     "/usr/lib/firefox/firefox",
     "/usr/bin/epiphany",
 }
+# Snap browsers the OS layer manages (Ubuntu: firefox, chromium); none on Debian.
+MANAGED_SNAPS = set()
 try:
     with open(BROWSERS_FILE) as _f:
-        MANAGED_BROWSERS.update(json.load(_f).get("managed", []))
+        _b = json.load(_f)
+        MANAGED_BROWSERS.update(_b.get("managed", []))
+        MANAGED_SNAPS.update(_b.get("managed_snaps", []))
 except (OSError, ValueError):
     pass
 # Zen is installed per user as a tarball; its policy lives in /etc/zen/policies.
@@ -252,8 +256,17 @@ def bundle_targets(root):
     return [os.path.join(root, "Browser"), os.path.join(root, "start-tor-browser.desktop")]
 
 
+# A managed snap runs from /snap/NAME/REVISION/...; the installer records it
+# under /snap/NAME/current/..., which survives refreshes. Only store revisions
+# count: a sideloaded snap (x1, x2...) could be any build.
+SNAP_REV_RE = re.compile(r"^/snap/([^/]+)/[0-9]+/")
+
+
 def is_unmanaged_browser(exe, args):
     if os.path.basename(exe) not in BROWSER_NAMES or exe in MANAGED_BROWSERS:
+        return False
+    m = SNAP_REV_RE.match(exe)
+    if m and m.group(1) in MANAGED_SNAPS and SNAP_REV_RE.sub(r"/snap/\1/current/", exe) in MANAGED_BROWSERS:
         return False
     # Headless instances (Playwright, Puppeteer, CI tooling) show nothing.
     return not any(a in ("--headless", "-headless") or a.startswith("--headless=") for a in args)
@@ -440,9 +453,15 @@ def remove_packages():
                 run(["runuser", "-u", h, "--", "flatpak", "uninstall", "--user", "-y",
                      "--noninteractive", "--delete-data", app])
                 remove(os.path.join(appdir, app), "tor flatpak")
-    # Snaps.
+    # Snaps. A managed one stays, if it came from the store.
     for s in _ls("/snap"):
-        if SNAP_RE.match(s):
+        if s in MANAGED_SNAPS:
+            try:
+                if not os.readlink(os.path.join("/snap", s, "current")).startswith("x"):
+                    continue
+            except OSError:
+                continue
+        if SNAP_RE.match(s) or s in MANAGED_SNAPS:
             log(f"removing snap {s}")
             run(["snap", "remove", "--purge", s])
 

@@ -5,7 +5,7 @@
 # find_bundle: sets GK_BUNDLE to the offline bundle for this OS, if one exists.
 # Looked for in --bundle DIR, next to the kit, and on mounted drives.
 find_bundle() {
-  local name="debian${GK_OS_VERSION}-${GK_ARCH}" d
+  local name="${GK_OS_ID}${GK_OS_VERSION}-${GK_ARCH}" d
   GK_BUNDLE=""
   # (guard-kit-bundle-*: the same bundles from before the rename)
   for d in "${GK_BUNDLE_ARG:-}" "$KIT/bundle/$name" "$KIT/../tsfw-kit-bundle-$name" "$KIT/../guard-kit-bundle-$name" \

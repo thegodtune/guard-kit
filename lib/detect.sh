@@ -20,9 +20,17 @@ detect_os() {
   export GK_OS_ID GK_OS_VERSION GK_OS_CODENAME GK_ARCH
 }
 
+# load_os_layer: the per-distro differences (lib/os/ID.sh). An OS without a
+# layer gets Debian's, and os_supported says no (so only --force goes on).
+load_os_layer() {
+  local layer="$KIT/lib/os/$GK_OS_ID.sh"
+  [ -f "$layer" ] || layer="$KIT/lib/os/debian.sh"
+  # shellcheck disable=SC1090
+  . "$layer"
+}
+
 os_supported() {
-  [ "$GK_OS_ID" = debian ] && case "$GK_OS_VERSION" in 12|13|14) return 0 ;; esac
-  return 1
+  [ -f "$KIT/lib/os/$GK_OS_ID.sh" ] && [[ " $GK_OS_VERSIONS " == *" $GK_OS_VERSION "* ]]
 }
 
 # online: can we reach Cloudflare Families? (The only DNS egress-guard allows.)
@@ -43,6 +51,7 @@ dns_backends() {
 # exactly these executables run; the policy modules write to exactly these folders.
 detect_browsers() {
   local tmp; tmp=$(mktemp)
+  GK_MANAGED_SNAPS="$GK_MANAGED_SNAPS" GK_EXTRA_CHROMIUM_POLICY_DIRS="$GK_EXTRA_CHROMIUM_POLICY_DIRS" \
   python3 -I - "$tmp" <<'PY'
 import json, os, subprocess, sys
 
@@ -76,6 +85,15 @@ for name, pkgs, exes, fallbacks in [
         found[name] = sorted(set(paths))
         managed.update(paths)
 
+# Snap browsers this OS layer manages, recorded under the snap's "current"
+# link: the numbered revision behind it changes with every refresh.
+snaps = dict(x.split("=", 1) for x in os.environ.get("GK_MANAGED_SNAPS", "").split())
+for name, rel in snaps.items():
+    p = os.path.join("/snap", name, "current", rel)
+    if elf(p):
+        managed.add(p)
+        found.setdefault(name, []).append(p)
+
 homes = ["/root"] + [os.path.join("/home", h) for h in sorted(os.listdir("/home"))] if os.path.isdir("/home") else ["/root"]
 for h in homes:
     for exe in ("zen", "zen-bin"):
@@ -92,8 +110,11 @@ policy = {
     "firefox": ["/etc/firefox/policies"],
     "zen": ["/etc/zen/policies"],
 }
-json.dump({"managed": sorted(managed), "found": found, "policy_dirs": policy},
-          open(sys.argv[1], "w"), indent=2)
+policy["chromium"] += [d for d in os.environ.get("GK_EXTRA_CHROMIUM_POLICY_DIRS", "").split() if d not in policy["chromium"]]
+out = {"managed": sorted(managed), "found": found, "policy_dirs": policy}
+if snaps:
+    out["managed_snaps"] = sorted(snaps)
+json.dump(out, open(sys.argv[1], "w"), indent=2)
 PY
   put "$tmp" "$GK_ETC/browsers.json"
   rm -f "$tmp"

@@ -2,7 +2,8 @@
 # Installs the kit in a real Debian VM (KVM) and checks it end to end:
 # install, Chromium obeying the policies, a reboot, and a re-install.
 #
-#   tools/vm-test.sh VERSION SCENARIO        VERSION: 12|13|14
+#   tools/vm-test.sh OS SCENARIO
+#   OS: 12|13|14 (Debian), ubuntu-22.04|ubuntu-24.04|ubuntu-26.04
 #   SCENARIO:
 #     offline         plain DNS; the VM has no internet during the install, so
 #                     everything comes from the bundle (tools/build-bundle.sh)
@@ -21,10 +22,12 @@ case $v in
   12) img=https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2 ;;
   13) img=https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2 ;;
   14) img=https://cloud.debian.org/images/cloud/forky/daily/latest/debian-14-genericcloud-amd64-daily.qcow2 ;;
-  *) echo "unknown version $v"; exit 64 ;;
+  ubuntu-*) img=https://cloud-images.ubuntu.com/releases/${v#ubuntu-}/release/${v}-server-cloudimg-amd64.img ;;
+  *) echo "unknown OS $v"; exit 64 ;;
 esac
+case $v in ubuntu-*) distro="Ubuntu ${v#ubuntu-}" ;; *) distro="Debian $v" ;; esac
 W="$KIT/vm-work/$v-$sc"; LOGS="$KIT/vm-logs/$v-$sc"; mkdir -p "$W" "$LOGS" "$KIT/vm-work/images"
-PORT=$((2200 + v * 10 + ${#sc})); FAILS=0
+PORT=$((2200 + $(printf '%s' "$v-$sc" | cksum | cut -d' ' -f1) % 5000)); FAILS=0
 [ -w /dev/kvm ] || { echo "/dev/kvm is not available: a VM would be too slow to test with."; exit 1; }
 
 say()  { printf '\n==== %s\n' "$*"; }
@@ -37,14 +40,15 @@ wait_ssh() {
   echo "VM never came up; console log:"; tail -40 "$LOGS/console.log"; exit 1
 }
 
-say "image: Debian $v"
-base="$KIT/vm-work/images/debian-$v.qcow2"
+say "image: $distro"
+base="$KIT/vm-work/images/$v.qcow2"
 [ -f "$base" ] || curl -fL --retry 3 -o "$base" "$img"
 rm -f "$W/disk.qcow2"; qemu-img create -q -f qcow2 -F qcow2 -b "$base" "$W/disk.qcow2" 16G
 rm -f "$W/key" "$W/key.pub"; ssh-keygen -q -t ed25519 -N "" -f "$W/key"
 
 # cloud-init: a normal user with sudo, plus what this scenario needs.
-pkgs="chromium"
+# Ubuntu's Firefox and Chromium are snaps, installed by prepare.sh below.
+case $v in ubuntu-*) pkgs="snapd"; snaps="snap wait system seed.loaded; snap install firefox; snap install chromium" ;; *) pkgs="chromium"; snaps=":" ;; esac
 case $sc in
   networkmanager) pkgs="$pkgs network-manager" ;;
   resolved|upgrade) pkgs="$pkgs systemd-resolved" ;;
@@ -70,7 +74,7 @@ esac
   echo "  - path: /root/prepare.sh"
   echo "    permissions: '0755'"
   echo "    content: |"
-  printf '%s\n' "$prep" "touch /var/lib/cloud/ready-for-test" | sed 's/^/      /'
+  printf '%s\n' "$snaps" "$prep" "touch /var/lib/cloud/ready-for-test" | sed 's/^/      /'
   echo "runcmd:"
   echo "  - [bash, /root/prepare.sh]"
 } > "$W/user-data"
@@ -189,7 +193,7 @@ social_checks() {
 
 # chromium_load URL: what real Chromium (as the normal user) gets. A blocked
 # page has an empty DOM and a "Page load failed: net::ERR_..." line.
-chromium_load() { ssh_ "timeout 60 chromium --headless=new --disable-gpu --dump-dom $1 2>&1" || true; }
+chromium_load() { ssh_ "PATH=\$PATH:/snap/bin timeout 60 chromium --headless=new --disable-gpu --dump-dom $1 2>&1" || true; }
 blocked() { grep -q 'Page load failed: net::ERR_' <<<"$1" && ! grep -q '<body' <<<"$1"; }
 
 browser_checks() {
