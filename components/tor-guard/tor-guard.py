@@ -139,7 +139,7 @@ SWEEP_SKIP = ("/node_modules", "/.git", "/proc", "/sys", SELF_DIR.rstrip("/"))
 PROTECTED = {"/", "/home", "/root", "/tmp", "/var/tmp", "/opt", "/usr", "/usr/local",
              "/srv", "/media", "/mnt", "/run/media", "/var", "/etc"}
 
-seen = set()
+seen = {}        # pid -> executable when last checked (an exec changes it)
 sig_cache = {}   # (dev, ino, mtime, size) -> bool
 
 
@@ -348,15 +348,39 @@ def scan_processes():
             continue
         pid = int(name)
         current.add(pid)
-        if pid in seen or pid == os.getpid():
+        if pid == os.getpid():
             continue
-        seen.add(pid)
+        # Checked again after an exec: a shell that forks and then execs a
+        # browser keeps its pid, and the first look may have caught the shell.
+        try:
+            exe = os.readlink(f"/proc/{pid}/exe")
+        except OSError:
+            exe = None
+        if pid in seen and seen[pid] == exe:
+            continue
+        seen[pid] = exe
         r = classify(pid)
         if r:
             hits.append((pid, *r))
-    seen.intersection_update(current)
+    for pid in seen.keys() - current:
+        del seen[pid]
     if not hits:
         return
+    # A portable browser's helpers (crash reporter and the like) run from its
+    # folder under other names; they go with it.
+    folders = {os.path.dirname(exe) + "/" for _, reason, files, exe in hits
+               if reason == "unmanaged browser" and files}
+    if folders:
+        known = {h[0] for h in hits}
+        for name in os.listdir("/proc"):
+            if not name.isdigit() or int(name) in known:
+                continue
+            try:
+                exe = os.readlink(f"/proc/{name}/exe").removesuffix(" (deleted)")
+            except OSError:
+                continue
+            if exe.startswith(tuple(folders)):
+                hits.append((int(name), "unmanaged browser", [], exe))
     for pid, *_ in hits:
         try:
             os.kill(pid, signal.SIGSTOP)
