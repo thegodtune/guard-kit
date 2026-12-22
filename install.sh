@@ -132,7 +132,7 @@ install -d -m 755 "$GK_ETC" "$GK_STATE"
 : > "$GK_STATUS"
 find_bundle
 say ""
-say "OS: Debian $GK_OS_VERSION ($GK_ARCH)  |  network: $(online && echo online || echo offline)  |  bundle: ${GK_BUNDLE:-none}"
+say "OS: ${GK_OS_NAME:-$GK_OS_ID} $GK_OS_VERSION ($GK_ARCH)  |  network: $(online && echo online || echo offline)  |  bundle: ${GK_BUNDLE:-none}"
 
 step "packages"                         mod_packages
 step "detect browsers"                  mod_detect

@@ -3,6 +3,7 @@
 # per distro (lib/os/*.sh); the installer loads the one for this machine
 # (load_os_layer in detect.sh). Everything else is shared.
 
+GK_OS_NAME="Debian"
 GK_OS_VERSIONS="12 13 14"
 # Snap browsers the policies manage (NAME=executable inside the snap): none here,
 # so tor-guard removes any browser snap.

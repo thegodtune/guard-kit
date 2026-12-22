@@ -58,7 +58,7 @@ pkg_ensure() {
 
   missing=(); for p in "${want[@]}"; do installed "$p" || missing+=("$p"); done
   if [ ${#missing[@]} -gt 0 ] && online; then
-    say "  installing from the Debian mirrors: ${missing[*]}"
+    say "  installing from the ${GK_OS_NAME:-Debian} mirrors: ${missing[*]}"
     apt-get update -qq || true
     for p in "${missing[@]}"; do apt-get install -y -q --no-install-recommends "$p" || true; done
   fi

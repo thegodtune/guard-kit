@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # OS layer: Ubuntu (LTS). See lib/os/debian.sh for what a layer holds.
 
+GK_OS_NAME="Ubuntu"
 GK_OS_VERSIONS="22.04 24.04 26.04"
 # Ubuntu's Firefox and Chromium are snaps (the apt packages only install the
 # snap). They read the policies, so they're managed: tor-guard lets them run

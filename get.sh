@@ -22,7 +22,7 @@ fetch() { curl -fL --retry 3 -o "$1" "${2:-$BASE}/$1"; }
 fetch SHA256SUMS
 fetch tsfw-kit.tar.gz
 bundle="tsfw-kit-bundle-${ID}${ver}-${arch}.tar"
-if grep -q " $bundle\$" SHA256SUMS && fetch "$bundle" "$BUNDLES"; then :; else bundle=""; echo "(no offline bundle for $ID $ver/$arch; packages will come from the Debian mirrors)"; fi
+if grep -q " $bundle\$" SHA256SUMS && fetch "$bundle" "$BUNDLES"; then :; else bundle=""; echo "(no offline bundle for $ID $ver/$arch; packages will come from the $ID mirrors)"; fi
 grep -E " (tsfw-kit.tar.gz${bundle:+|$bundle})\$" SHA256SUMS | sha256sum -c - || { echo "Checksum mismatch: not installing."; exit 1; }
 
 rm -rf kit && mkdir kit && tar -xzf tsfw-kit.tar.gz -C kit

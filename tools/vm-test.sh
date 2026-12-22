@@ -180,6 +180,25 @@ upgrade_checks() {
     && pass "upgrade: AI agents' request renamed, one copy ($1)" || fail "upgrade: AI agents' request ($1)"
 }
 
+# Ubuntu: the snap Firefox and Chromium are managed - kept, able to read their
+# policies, and allowed to run by tor-guard; a sideloaded or other browser snap is not.
+snap_checks() {
+  case $v in ubuntu-*) ;; *) return 0 ;; esac
+  ssh_ 'snap list firefox chromium >/dev/null' && pass "snaps: Firefox and Chromium still installed ($1)" || fail "snaps: a managed snap was removed ($1)"
+  ssh_ 'snap run --shell firefox -c "grep -q ExtensionSettings /etc/firefox/policies/policies.json"' \
+    && pass "snaps: Firefox sees its policies from inside the snap ($1)" || fail "snaps: Firefox can't see its policies ($1)"
+  ssh_ "sudo python3 -I -c '
+import importlib.util as u, os
+s = u.spec_from_file_location(\"tg\", \"/opt/tor-guard/tor-guard.py\"); m = u.module_from_spec(s); s.loader.exec_module(m)
+bad = lambda e: m.is_unmanaged_browser(e, [])
+ff = os.readlink(\"/snap/firefox/current\"); cr = os.readlink(\"/snap/chromium/current\")
+assert not bad(f\"/snap/firefox/{ff}/usr/lib/firefox/firefox\")
+assert not bad(f\"/snap/chromium/{cr}/usr/lib/chromium-browser/chrome\")
+assert bad(\"/snap/firefox/x1/usr/lib/firefox/firefox\")
+assert bad(\"/snap/brave/42/opt/brave.com/brave/brave\")
+'" && pass "snaps: tor-guard lets store snaps run, not sideloaded or other browsers ($1)" || fail "snaps: tor-guard's snap decision ($1)"
+}
+
 # Social media: blocked only where --block-social was given, and for good.
 social_checks() {
   status() { ssh_ "dig +time=3 +tries=2 $1 A | grep -o 'status: [A-Z]*'" || true; }
@@ -229,6 +248,8 @@ ssh_ "bash -c 'set -uo pipefail; . /opt/tsfw-kit/lib/common.sh && social_groups 
 [ "$sc" != offline ] && { say "social media (after install)"; social_checks "after install"; }
 
 
+snap_checks "after install"
+
 say "browser (after install)"
 if [ "$sc" = offline ]; then browser_checks offline; else browser_checks online; fi
 
@@ -243,6 +264,7 @@ if [ "$sc" = networkmanager ]; then
   ssh_ 'systemctl is-active --quiet NetworkManager' && pass "NetworkManager running after reboot" || fail "NetworkManager not running after reboot"
 fi
 browser_checks online   # the test's offline rule is gone after a reboot: now online
+snap_checks "after reboot"
 
 say "re-run the installer on a protected machine"
 set +e
@@ -254,6 +276,7 @@ grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/reinstall.log" && pass "se
 say "AI agents (after re-install)"
 agent_checks
 [ "$sc" = upgrade ] && { say "upgrade (after re-install)"; upgrade_checks "after re-install"; }
+snap_checks "after re-install"
 say "social media (after re-install without the option)"
 social_checks "after re-install"
 
