@@ -15,7 +15,7 @@ BUNDLES="https://github.com/$REPO/releases/download/bundles-3"
 . /etc/os-release
 ver=${VERSION_ID:-}
 [ -n "$ver" ] || case "${VERSION_CODENAME:-}" in forky) ver=14 ;; trixie) ver=13 ;; bookworm) ver=12 ;; esac
-arch=$(dpkg --print-architecture)
+arch=$(dpkg --print-architecture 2>/dev/null || uname -m | sed 's/^x86_64$/amd64/; s/^aarch64$/arm64/')
 dir=/var/cache/tsfw-kit; mkdir -p "$dir"; cd "$dir"
 
 fetch() { curl -fL --retry 3 -o "$1" "${2:-$BASE}/$1"; }

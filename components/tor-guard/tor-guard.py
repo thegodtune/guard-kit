@@ -16,8 +16,9 @@ Runs as root. Four layers, so no install method gets through:
      Whonix image are killed too.
   2. Files: Tor Browser bundles/tarballs and Tails/Whonix images are swept
      from home, temp and install directories.
-  3. Packages: Tor .debs (dpkg -i bypasses the apt pin), Tor Flatpaks (system
-     or per-user) and Tor snaps are removed.
+  3. Packages: Tor .debs (dpkg -i bypasses the apt pin) and .rpms (rpm -i
+     bypasses dnf's exclude list), Tor Flatpaks (system or per-user) and Tor
+     snaps are removed.
   4. Network: an nftables table drops traffic, from the host and anything it
      forwards (Docker, VMs), to every public Tor relay and to the servers of
      the Tor/Tails/Whonix download sites, so no browser or downloader (curl,
@@ -132,6 +133,9 @@ DEB_PACKAGES = (
     "librewolf", "waterfox", "floorp", "mullvad-browser", "thorium-browser", "falkon",
     "qutebrowser", "midori", "konqueror", "surf", "netsurf-gtk", "dillo", "ungoogled-chromium",
 )
+
+# The same on rpm systems (Fedora's names where they differ).
+RPM_PACKAGES = DEB_PACKAGES + ("obfs4", "snowflake", "netsurf")
 
 SWEEP_ROOTS = ("/home", "/root", "/tmp", "/var/tmp", "/opt", "/usr/local", "/srv",
                "/media", "/mnt", "/run/media")
@@ -456,13 +460,20 @@ def _ls(d):
 
 def remove_packages():
     # Debs installed with dpkg -i bypass the apt pin.
-    q = run(["dpkg-query", "-W", "-f", "${Package} ${db:Status-Abbrev}\n"])
+    q = run(["dpkg-query", "-W", "-f", "${Package} ${db:Status-Abbrev}\n"]) if shutil.which("dpkg-query") else None
     if q:
         installed = {l.split()[0] for l in q.stdout.splitlines() if len(l.split()) > 1 and l.split()[1].startswith("i")}
         bad = sorted(installed.intersection(DEB_PACKAGES))
         if bad:
             log(f"purging packages: {bad}")
             run(["dpkg", "--purge", "--force-depends"] + bad)
+    elif shutil.which("rpm"):
+        # Rpms installed with rpm -i bypass dnf's exclude list.
+        q = run(["rpm", "-qa", "--qf", "%{NAME}\n"])
+        bad = sorted(set(q.stdout.split()).intersection(RPM_PACKAGES)) if q else []
+        if bad:
+            log(f"removing packages: {bad}")
+            run(["rpm", "-e", "--nodeps"] + bad)
     # Flatpaks, system-wide and per user.
     for app in _ls("/var/lib/flatpak/app"):
         if FLATPAK_RE.search(app) or BROWSER_FLATPAK_RE.match(app):

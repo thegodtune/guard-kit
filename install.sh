@@ -1,5 +1,5 @@
 #!/bin/bash
-# tsfw-kit installer: blocks pornography on a Debian machine, at every layer.
+# tsfw-kit installer: blocks pornography on a Linux machine, at every layer.
 #
 #   sudo ./install.sh [--yes] [--bundle DIR] [--block-social] [--user NAME] [--force]
 #
@@ -61,7 +61,7 @@ export GK_USER GK_HOME
 detect_os
 load_os_layer
 if ! os_supported; then
-  echo "This kit is tested on Debian 12, 13 and 14 and Ubuntu 22.04, 24.04 and 26.04; this is ${GK_OS_ID} ${GK_OS_VERSION}."
+  echo "This kit is tested on Debian 12, 13 and 14, Ubuntu 22.04, 24.04 and 26.04, and Fedora 44 and 45; this is ${GK_OS_ID} ${GK_OS_VERSION}."
   [ $FORCE = 1 ] || { echo "Nothing was changed. Use --force to try anyway."; exit 1; }
 fi
 
@@ -136,7 +136,7 @@ say "OS: ${GK_OS_NAME:-$GK_OS_ID} $GK_OS_VERSION ($GK_ARCH)  |  network: $(onlin
 
 step "packages"                         mod_packages
 step "detect browsers"                  mod_detect
-step "apt pin"                          mod_apt_pin
+step "${GK_PIN_STEP:-apt pin}"            mod_apt_pin
 step "browser policies"                 mod_policies
 step "DNS lock (Cloudflare Families)"   mod_dns_lock
 step "egress-guard"                     mod_egress_guard
