@@ -4,7 +4,7 @@
 #
 # Downloads the latest release and the offline bundle for this Debian version,
 # checks both against the release's SHA256SUMS, then runs the installer.
-# Any options are passed on to install.sh (for example --with-claude).
+# Any options are passed on to install.sh (for example --yes).
 set -euo pipefail
 REPO=thegodtune/guard-kit
 BASE="https://github.com/$REPO/releases/latest/download"

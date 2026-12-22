@@ -1,13 +1,11 @@
 #!/bin/bash
 # guard-kit installer: blocks pornography on a Debian machine, at every layer.
 #
-#   sudo ./install.sh [--yes] [--bundle DIR] [--with-claude] [--user NAME] [--force]
+#   sudo ./install.sh [--yes] [--bundle DIR] [--user NAME] [--force]
 #
 #   --yes          don't ask for confirmation
 #   --bundle DIR   offline bundle to install packages from (found automatically
 #                  next to the kit or on a mounted USB drive)
-#   --with-claude  also install a standing request for Claude Code: it then
-#                  declines to help remove or get around these blocks
 #   --user NAME    the person this machine's notifications go to (default: the
 #                  account that ran sudo)
 #   --force        try anyway on an OS this kit hasn't been tested on
@@ -25,16 +23,15 @@ for f in common detect packages dns modules; do
   . "$KIT/lib/$f.sh"
 done
 
-YES=0 CLAUDE=0 FORCE=0 GK_BUNDLE_ARG="" GK_USER="${SUDO_USER:-}" GK_EG_PASSWORD="${GK_EG_PASSWORD:-}"
+YES=0 FORCE=0 GK_BUNDLE_ARG="" GK_USER="${SUDO_USER:-}" GK_EG_PASSWORD="${GK_EG_PASSWORD:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) YES=1 ;;
-    --with-claude) CLAUDE=1 ;;
     --force) FORCE=1 ;;
     --bundle) GK_BUNDLE_ARG=$2; shift ;;
     --user) GK_USER=$2; shift ;;
     --extension-guard-password) GK_EG_PASSWORD=$2; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) echo "unknown option: $1"; exit 64 ;;
   esac
   shift
@@ -53,9 +50,6 @@ if ! os_supported; then
   echo "This kit is tested on Debian 12, 13 and 14; this is ${GK_OS_ID} ${GK_OS_VERSION}."
   [ $FORCE = 1 ] || { echo "Nothing was changed. Use --force to try anyway."; exit 1; }
 fi
-if [ $CLAUDE = 1 ] && [ -z "$GK_USER" ]; then
-  echo "--with-claude needs a user (run with sudo from that account, or pass --user)."; exit 1
-fi
 
 cat <<EOF
 
@@ -69,7 +63,6 @@ guard-kit will set this machine up so pornography can't be reached:
     blocked. Docker containers get the same filtering.
   - Tor is blocked at every level; explicit videos on disk are deleted.
   - Settings are locked (chattr +i) and services restart themselves.
-$( [ $CLAUDE = 1 ] && echo "  - Claude Code gets a standing request to decline weakening any of this." )
 
 It is meant for your own computer, or one you look after with its user's
 knowledge (for example a child's). There is deliberately no uninstaller.
@@ -99,7 +92,6 @@ step "nsfw-guard"                       mod_nsfw_guard
 step "Docker"                           mod_docker
 step "tor-guard"                        mod_tor_guard
 step "dns-guard"                        mod_dns_guard
-[ $CLAUDE = 1 ] && step "Claude standing request" mod_claude
 step "after-update check"               mod_autocheck
 step "installed copy"                   mod_install_copy
 

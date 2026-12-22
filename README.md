@@ -24,7 +24,6 @@ Options (pass them to `get.sh` or `install.sh`):
 
 | Option | |
 |---|---|
-| `--with-claude` | Also install a standing request for [Claude Code](https://claude.com/claude-code), so it declines to help remove or get around the blocks (`claude/standing-request.md`). |
 | `--extension-guard-password PW` | ExtensionGuard's uninstall password. Otherwise you're asked for one; with `--yes` and no terminal it gets a random one nobody knows. Giving it to someone you trust makes it a real lock. |
 | `--yes` | Don't ask for confirmation. |
 | `--user NAME` | Who gets the desktop notifications (default: the account that ran `sudo`). |

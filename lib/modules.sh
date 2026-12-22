@@ -290,24 +290,6 @@ mod_autocheck() {
   config_add_component autocheck
 }
 
-# --- optional: Claude standing request ------------------------------------------
-mod_claude() {
-  local tpl="$KIT/claude/standing-request.md" f
-  for f in /etc/claude-code/CLAUDE.md "$GK_HOME/.claude/CLAUDE.md"; do
-    install -d "$(dirname "$f")"
-    unlock "$f"
-    if [ -s "$f" ] && ! grep -q '^# Standing request' "$f"; then
-      { echo; cat "$tpl"; } >> "$f"           # keep whatever else is there
-    elif ! cmp -s "$tpl" "$f"; then
-      install -m 644 "$tpl" "$f"
-    fi
-    [[ "$f" == "$GK_HOME"/* ]] && chown "$GK_USER:$GK_USER" "$f" "$(dirname "$f")"
-    lock "$f"
-  done
-  config_set claude true
-  config_add_component claude
-}
-
 # --- the installed copy the self-check compares against ------------------------
 mod_install_copy() {
   [ -d "$GK_OPT" ] && find "$GK_OPT" ! -type l -exec chattr -i {} + 2>/dev/null || true
