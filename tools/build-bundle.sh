@@ -23,6 +23,15 @@ for v in "$@"; do
     # Download first, on the untouched image, so the closure is complete.
     apt-get install -y -qq --download-only --no-install-recommends $PKGS >/dev/null
     mkdir -p /b/debs /b/wheels && cp /var/cache/apt/archives/*.deb /b/debs/
+    # Plus the newest version of every dependency, installed in this image or
+    # not: the machine may sit at another patch level than the image (Ubuntu
+    # 22.04 cloud vs container: gcc-12-base ...4 vs ...5), and then needs it.
+    cd /b/debs
+    for p in $(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts --no-breaks \
+               --no-replaces --no-enhances $PKGS | grep "^[a-z0-9]" | sort -u); do
+      apt-get download -qq "$p" >/dev/null 2>&1 || true   # (virtual names have nothing to download)
+    done
+    cd /
     apt-get install -y -qq --no-install-recommends dpkg-dev python3 python3-venv >/dev/null
     (cd /b/debs && dpkg-scanpackages -m . > Packages 2>/dev/null)
     python3 -m venv /v
