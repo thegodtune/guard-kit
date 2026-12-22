@@ -14,8 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        debian: [12, 13, 14]
-    name: get.sh on Debian ${{ matrix.debian }}
+        os: [12, 13, 14, ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
+    name: get.sh on ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -34,10 +34,10 @@ jobs:
           done
           exit 1
       - name: Install the release in a VM
-        run: tools/vm-test.sh ${{ matrix.debian }} release
+        run: tools/vm-test.sh ${{ matrix.os }} release
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: release-logs-${{ matrix.debian }}
+          name: release-logs-${{ matrix.os }}
           path: vm-logs/

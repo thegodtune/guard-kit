@@ -41,8 +41,8 @@ Options (pass them to `get.sh` or `install.sh`):
 ### Offline
 
 Download `tsfw-kit.tar.gz` and `SHA256SUMS` from the latest release, and the
-bundle for your version (`tsfw-kit-bundle-debian13-amd64.tar` and so on) from
-the [bundles release](https://github.com/thegodtune/tsfw-kit/releases/tag/bundles-2),
+bundle for your version (`tsfw-kit-bundle-debian13-amd64.tar`, `tsfw-kit-bundle-ubuntu24.04-amd64.tar` and so on) from
+the [bundles release](https://github.com/thegodtune/tsfw-kit/releases/tag/bundles-3),
 for example onto a USB drive. On the offline machine:
 
 ```bash
@@ -62,7 +62,7 @@ from the bundle, and the blocklists start from the snapshots in `data/`
 | OS | Versions | Notes |
 |---|---|---|
 | Debian | 12, 13, 14 | Offline bundles available. |
-| Ubuntu | 22.04, 24.04, 26.04 LTS | Firefox and Chromium are snaps there: they get the policies and are kept (only from the Snap Store; a sideloaded copy is removed). Needs a connection to install, for now. |
+| Ubuntu | 22.04, 24.04, 26.04 LTS | Firefox and Chromium are snaps there: they get the policies and are kept (only from the Snap Store; a sideloaded copy is removed). Offline bundles available; a snap can't go in a bundle, so a machine without Firefox needs a connection to get it. |
 
 amd64; other architectures work without ExtensionGuard and need to be online
 for packages. Other distributions are refused unless you pass `--force`.

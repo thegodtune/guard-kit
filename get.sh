@@ -2,7 +2,7 @@
 # tsfw-kit one-line installer:
 #   curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.sh -o get.sh && sudo bash get.sh
 #
-# Downloads the latest release and the offline bundle for this Debian version,
+# Downloads the latest release and the offline bundle for this OS version,
 # checks both against the release's SHA256SUMS, then runs the installer.
 # Any options are passed on to install.sh (for example --block-social).
 set -euo pipefail
@@ -10,7 +10,7 @@ REPO=thegodtune/tsfw-kit
 BASE="https://github.com/$REPO/releases/latest/download"
 # Offline bundles (.debs + Python wheels) change rarely, so they live in their
 # own release; the kit release's SHA256SUMS still covers them.
-BUNDLES="https://github.com/$REPO/releases/download/bundles-2"
+BUNDLES="https://github.com/$REPO/releases/download/bundles-3"
 [ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo bash $0 $*"; exit 1; }
 . /etc/os-release
 ver=${VERSION_ID:-}
