@@ -1,7 +1,8 @@
 """dns-guard-update: rebuild the proxy blocklist.
 
 Downloads the UT1 (Université Toulouse Capitole) "redirector" category - web
-proxies and anonymizers - and HaGeZi's encrypted-DNS (DoH) server lists, adds
+proxies and anonymizers - HaGeZi's encrypted-DNS (DoH) server lists and its
+DNS/VPN/Tor/proxy bypass list, adds
 extra-block.txt (and social-block.txt, if installed), removes allow.txt,
 then writes:
 
@@ -30,6 +31,8 @@ import urllib.request
 
 UT1 = "https://dsi.ut-capitole.fr/blacklists/download/redirector.tar.gz"
 DOH_DOMAINS = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/doh-onlydomains.txt"
+# Proxies, VPN services and other ways around DNS filtering that UT1 misses.
+BYPASS = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/doh-vpn-proxy-bypass-onlydomains.txt"
 DOH_IPS = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/ips/doh.txt"
 # dns-guard's upstreams and Chromium/Zen's DoH (family.cloudflare-dns.com).
 UPSTREAMS = ("1.1.1.3", "1.0.0.3", "2606:4700:4700::1113", "2606:4700:4700::1003")
@@ -41,6 +44,7 @@ HOSTS = "/etc/hosts"
 BEGIN, END = "# >>> dns-guard", "# <<< dns-guard"
 MIN_DOMAINS = 50000
 MIN_DOH_DOMAINS = 1000
+MIN_BYPASS = 5000
 MIN_DOH_IPS = 300
 DOMAIN_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 
@@ -167,10 +171,11 @@ def main():
     ut1 = source("ut1", fetch_ut1, MIN_DOMAINS)
     doh = source("doh-domains", lambda: lines(download(DOH_DOMAINS)), MIN_DOH_DOMAINS)
     ips = source("doh-ips", lambda: lines(download(DOH_IPS)), MIN_DOH_IPS)
+    bypass = source("bypass", lambda: lines(download(BYPASS)), MIN_BYPASS)
     if ut1 is None:
         sys.exit(0 if os.path.exists(BLOCKLIST) else 1)
 
-    domains = {d for d in ut1 | (doh or set()) | extra if DOMAIN_RE.match(d) and not allowed(d, allow)}
+    domains = {d for d in ut1 | (doh or set()) | (bypass or set()) | extra if DOMAIN_RE.match(d) and not allowed(d, allow)}
     conf = "".join(f"address=/{d}/\n" for d in sorted(domains))
     # Allowed names under a blocked parent (family.cloudflare-dns.com under
     # cloudflare-dns.com) still resolve: dnsmasq's most specific rule wins.

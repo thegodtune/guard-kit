@@ -37,3 +37,5 @@ hide.me
 onlyfans.com
 fansly.com
 redgifs.com
+# Proxy sites a list missed (reported).
+anyproxy.site
