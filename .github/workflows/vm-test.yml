@@ -17,8 +17,11 @@ jobs:
         os: ["12", "13", "14"]
         scenario: [offline, networkmanager, resolved, upgrade]
         include:
-          # Ubuntu LTS, with its snap Firefox and Chromium. (No offline bundles
-          # or guard-kit upgrades there yet.)
+          # Ubuntu LTS, with its snap Firefox and Chromium (no guard-kit
+          # upgrades there: guard-kit never supported Ubuntu).
+          - {os: ubuntu-22.04, scenario: offline}
+          - {os: ubuntu-24.04, scenario: offline}
+          - {os: ubuntu-26.04, scenario: offline}
           - {os: ubuntu-22.04, scenario: networkmanager}
           - {os: ubuntu-22.04, scenario: resolved}
           - {os: ubuntu-24.04, scenario: networkmanager}

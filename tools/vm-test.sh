@@ -25,7 +25,7 @@ case $v in
   ubuntu-*) img=https://cloud-images.ubuntu.com/releases/${v#ubuntu-}/release/${v}-server-cloudimg-amd64.img ;;
   *) echo "unknown OS $v"; exit 64 ;;
 esac
-case $v in ubuntu-*) distro="Ubuntu ${v#ubuntu-}" ;; *) distro="Debian $v" ;; esac
+case $v in ubuntu-*) distro="Ubuntu ${v#ubuntu-}"; bid="ubuntu${v#ubuntu-}" ;; *) distro="Debian $v"; bid="debian$v" ;; esac
 W="$KIT/vm-work/$v-$sc"; LOGS="$KIT/vm-logs/$v-$sc"; mkdir -p "$W" "$LOGS" "$KIT/vm-work/images"
 PORT=$((2200 + $(printf '%s' "$v-$sc" | cksum | cut -d' ' -f1) % 5000)); FAILS=0
 [ -w /dev/kvm ] || { echo "/dev/kvm is not available: a VM would be too slow to test with."; exit 1; }
@@ -33,10 +33,24 @@ PORT=$((2200 + $(printf '%s' "$v-$sc" | cksum | cut -d' ' -f1) % 5000)); FAILS=0
 say()  { printf '\n==== %s\n' "$*"; }
 pass() { printf '  PASS %s\n' "$*"; }
 fail() { printf '  FAIL %s\n' "$*"; FAILS=$((FAILS + 1)); }
-ssh_() { ssh -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -i "$W/key" -p "$PORT" tester@127.0.0.1 "$@"; }
+# A loaded VM (a desktop starting up) can miss a connect: ssh's own failure
+# (255) is retried, a command's exit code is passed through.
+ssh_() {
+  local i rc
+  for i in 1 2 3; do
+    ssh -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20 \
+      -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -i "$W/key" -p "$PORT" tester@127.0.0.1 "$@"; rc=$?
+    [ $rc = 255 ] || return $rc
+    sleep 10
+  done
+  return 255
+}
 scp_() { scp -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$W/key" -P "$PORT" "$@"; }
 wait_ssh() {
-  local i; for i in $(seq 1 120); do ssh_ true 2>/dev/null && return 0; sleep 5; done
+  local i; for i in $(seq 1 120); do
+    ssh -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -i "$W/key" -p "$PORT" tester@127.0.0.1 true 2>/dev/null && return 0
+    sleep 5
+  done
   echo "VM never came up; console log:"; tail -40 "$LOGS/console.log"; exit 1
 }
 
@@ -87,7 +101,7 @@ printf 'instance-id: gk-%s\nlocal-hostname: gk-%s\n' "$v-$sc" "$v-$sc" > "$W/met
 genisoimage -quiet -output "$W/seed.iso" -volid cidata -joliet -rock "$W/user-data" "$W/meta-data"
 
 boot() {
-  qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 -display none -daemonize \
+  qemu-system-x86_64 -enable-kvm -cpu host -smp 3 -m 6144 -display none -daemonize \
     -pidfile "$W/qemu.pid" -serial "file:$LOGS/console.log" \
     -drive "file=$W/disk.qcow2,if=virtio" -drive "file=$W/seed.iso,if=virtio,format=raw" \
     -nic "user,model=virtio,hostfwd=tcp:127.0.0.1:$PORT-:22"
@@ -124,10 +138,10 @@ args="--yes"
 [ "$sc" = networkmanager ] && args="$args --block-social"
 [ "$sc" = resolved ] && args="$args --block-social --social-allow Reddit"
 if [ "$sc" = offline ]; then
-  b="$KIT/dist/tsfw-kit-bundle-debian$v-amd64.tar"
+  b="$KIT/dist/tsfw-kit-bundle-$bid-amd64.tar"
   [ -f "$b" ] || { echo "missing $b (tools/build-bundle.sh $v)"; exit 1; }
   scp_ "$b" tester@127.0.0.1:/tmp/bundle.tar
-  ssh_ 'mkdir -p ~/usb/tsfw-kit-bundle-debian'"$v"'-amd64 && tar -xf /tmp/bundle.tar -C ~/usb/tsfw-kit-bundle-debian'"$v"'-amd64'
+  ssh_ "mkdir -p ~/usb/tsfw-kit-bundle-$bid-amd64 && tar -xf /tmp/bundle.tar -C ~/usb/tsfw-kit-bundle-$bid-amd64"
   args="$args --bundle /home/tester/usb"
   # No internet from here on, except this SSH session (to the QEMU host 10.0.2.2).
   ssh_ 'sudo nft -f - <<NFT
