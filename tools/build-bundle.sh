@@ -5,7 +5,7 @@
 # Debian lacks) and the Python wheels for nsfw-guard on that version's Python.
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"; OUT="$KIT/dist"; mkdir -p "$OUT"
-PKGS="nftables dnsmasq-base bind9-dnsutils python3 python3-venv e2fsprogs ca-certificates firefox-esr"
+PKGS="nftables dnsmasq-base bind9-dnsutils python3 python3-venv e2fsprogs ca-certificates ffmpeg firefox-esr"
 for v in "${@:-12 13 14}"; do
   case $v in 12) img=debian:bookworm ;; 13) img=debian:trixie ;; 14) img=debian:forky ;; *) echo "unknown $v"; exit 1 ;; esac
   echo "== Debian $v ($img)"

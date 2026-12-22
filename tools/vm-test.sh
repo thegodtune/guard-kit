@@ -48,7 +48,12 @@ rm -f "$W/key" "$W/key.pub"; ssh-keygen -q -t ed25519 -N "" -f "$W/key"
 
 # cloud-init: a normal user with sudo, plus what this scenario needs.
 # Ubuntu's Firefox and Chromium are snaps, installed by prepare.sh below.
-case $v in ubuntu-*) pkgs="snapd"; snaps="snap wait system seed.loaded; snap install firefox; snap install chromium" ;; *) pkgs="chromium"; snaps=":" ;; esac
+case $v in ubuntu-*) pkgs="snapd"; snaps="snap wait system seed.loaded; snap install firefox; snap install chromium" ;; *) pkgs="chromium firefox-esr"; snaps=":" ;; esac
+# For the desktop checks: a virtual screen, and Firefox from mozilla.org in the
+# home folder - a browser the kit doesn't manage, which tor-guard must stop.
+desktop='apt-get install -y -qq xvfb libgtk-3-0t64 libasound2t64 libdbus-glib-1-2 libx11-xcb1 >/dev/null 2>&1 || apt-get install -y -qq xvfb libgtk-3-0 libasound2 libdbus-glib-1-2 libx11-xcb1 >/dev/null
+mkdir -p /home/tester/apps && curl -fsSL "https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US" -o /tmp/ff.tar.xz && tar -xf /tmp/ff.tar.xz -C /home/tester/apps && chown -R tester: /home/tester/apps'
+
 case $sc in
   networkmanager) pkgs="$pkgs network-manager" ;;
   resolved|upgrade) pkgs="$pkgs systemd-resolved" ;;
@@ -74,7 +79,7 @@ esac
   echo "  - path: /root/prepare.sh"
   echo "    permissions: '0755'"
   echo "    content: |"
-  printf '%s\n' "$snaps" "$prep" "touch /var/lib/cloud/ready-for-test" | sed 's/^/      /'
+  printf '%s\n' "$snaps" "$desktop" "$prep" "touch /var/lib/cloud/ready-for-test" | sed 's/^/      /'
   echo "runcmd:"
   echo "  - [bash, /root/prepare.sh]"
 } > "$W/user-data"
@@ -199,6 +204,59 @@ assert bad(\"/snap/brave/42/opt/brave.com/brave/brave\")
 '" && pass "snaps: tor-guard lets store snaps run, not sideloaded or other browsers ($1)" || fail "snaps: tor-guard's snap decision ($1)"
 }
 
+# Real Firefox (Debian's ESR, Ubuntu's snap), driven through Marionette: its
+# policies loaded, and what it really shows for blocked and normal sites.
+firefox_checks() {
+  local out prof fx
+  case $v in ubuntu-*) fx=/snap/bin/firefox; prof='~/snap/firefox/common/fx-check' ;; *) fx=firefox-esr; prof='~/fx-check' ;; esac
+  scp_ "$KIT/tools/vm/firefox-check.py" tester@127.0.0.1:/tmp/firefox-check.py
+  out=$(ssh_ "rm -rf $prof; timeout 400 python3 -I /tmp/firefox-check.py $prof $fx" 2>&1 || true)
+  echo "$out" | cut -c1-160 > "$LOGS/firefox-$2.txt"
+  grep -q '^POLICIES active.*DisablePrivateBrowsing.*ExtensionSettings.*Preferences.*WebsiteFilter' <<<"$out" \
+    && pass "firefox: policies active ($2)" || fail "firefox: policies not active ($2): $(grep POLICIES <<<"$out" | cut -c1-120)"
+  grep -q 'torproject.org/ -> .*e=blockedByPolicy' <<<"$out" && pass "firefox: Tor site blocked by policy ($2)" || fail "firefox: Tor site not blocked by policy ($2)"
+  grep -q 'croxyproxy.com/ -> Reached error page' <<<"$out" && pass "firefox: proxy site blocked ($2)" || fail "firefox: proxy site reachable ($2)"
+  if [ "$1" = online ]; then
+    grep -q 'pornhub.com/ -> Reached error page' <<<"$out" && pass "firefox: adult site blocked ($2)" || fail "firefox: adult site reachable ($2)"
+    grep -q 'example.com/ -> https://example.com/ | Example Domain' <<<"$out" && pass "firefox: normal site loads ($2)" || fail "firefox: normal site doesn't load ($2)"
+  fi
+}
+
+# A desktop session on a virtual screen: the managed browsers open real windows
+# and stay; Firefox from mozilla.org, run from the home folder, is stopped and removed.
+desktop_checks() {
+  local chrome fx
+  case $v in ubuntu-*) chrome=/snap/bin/chromium; fx=/snap/bin/firefox ;; *) chrome=chromium; fx=firefox-esr ;; esac
+  ssh_ "setsid nohup Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 < /dev/null & sleep 3
+        DISPLAY=:99 setsid nohup $chrome --no-first-run about:blank >/dev/null 2>&1 < /dev/null &
+        DISPLAY=:99 setsid nohup $fx about:blank >/dev/null 2>&1 < /dev/null &
+        sleep 30" || true
+  ssh_ 'pgrep -u tester -f "chromium|chrome" >/dev/null' && pass "desktop: Chromium window stays open" || fail "desktop: Chromium window was closed"
+  ssh_ 'pgrep -u tester -f firefox >/dev/null' && pass "desktop: Firefox window stays open" || fail "desktop: Firefox window was closed"
+  ssh_ 'pkill -u tester -f "chromium|chrome|firefox"; sleep 3' || true
+  ssh_ '[ -x ~/apps/firefox/firefox ] && { DISPLAY=:99 setsid nohup ~/apps/firefox/firefox --no-remote about:blank >/dev/null 2>&1 < /dev/null & sleep 30; }' || true
+  ssh_ '! pgrep -u tester -f apps/firefox >/dev/null && [ ! -e ~/apps/firefox ] && sudo journalctl -u tor-guard --no-pager | grep -q "blocked pid .*/home/tester/apps/firefox/firefox.*unmanaged browser"' \
+    && pass "desktop: Firefox from mozilla.org stopped and removed" || fail "desktop: unmanaged Firefox kept running or wasn't removed"
+  ssh_ 'pkill Xvfb' || true
+}
+
+# nsfw-guard end to end with a clean, generated video: noticed on arrival,
+# checked, kept; and a player opening an unchecked video is paused until the
+# check, then plays. (The explicit-video path is covered without real material.)
+nsfw_checks() {
+  ssh_ 'ffmpeg -v error -y -f lavfi -i testsrc=duration=8:size=320x240:rate=25 -pix_fmt yuv420p -f mp4 /tmp/clean.bin && mkdir -p ~/Videos && cp /tmp/clean.bin ~/Videos/arrival-test.mp4' \
+    || { fail "nsfw: couldn't make a test video (ffmpeg missing?)"; return; }
+  ssh_ 'for i in $(seq 1 60); do sudo journalctl -u nsfw-guard --no-pager | grep -q "clean: /home/tester/Videos/arrival-test.mp4" && break; sleep 3; done
+        sudo journalctl -u nsfw-guard --no-pager | grep -q "clean: /home/tester/Videos/arrival-test.mp4" && [ -f ~/Videos/arrival-test.mp4 ]' \
+    && pass "nsfw: new video noticed, checked and kept" || fail "nsfw: new video wasn't checked"
+  # The writer keeps the file open, so only the player can trigger the check.
+  ssh_ 'python3 -c "import shutil,time,os; f=open(os.path.expanduser(\"~/Videos/play-test.mp4\"),\"wb\"); shutil.copyfileobj(open(\"/tmp/clean.bin\",\"rb\"),f); f.flush(); time.sleep(240)" >/dev/null 2>&1 < /dev/null &
+        sleep 3; timeout 200 ffmpeg -v error -i ~/Videos/play-test.mp4 -f null - && echo PLAYED' > "$LOGS/nsfw-play.txt" 2>&1 || true
+  ssh_ 'sudo journalctl -u nsfw-guard --no-pager | grep -E "paused pid=.*play-test.mp4|clean: /home/tester/Videos/play-test.mp4"' >> "$LOGS/nsfw-play.txt" 2>&1 || true
+  grep -q PLAYED "$LOGS/nsfw-play.txt" && grep -q "paused pid=.*play-test.mp4" "$LOGS/nsfw-play.txt" && grep -q "clean: /home/tester/Videos/play-test.mp4" "$LOGS/nsfw-play.txt" \
+    && pass "nsfw: player paused for the check, then played" || fail "nsfw: player wasn't paused-checked-resumed ($(tr '\n' ' ' < "$LOGS/nsfw-play.txt" | cut -c1-150))"
+}
+
 # Social media: blocked only where --block-social was given, and for good.
 social_checks() {
   status() { ssh_ "dig +time=3 +tries=2 $1 A | grep -o 'status: [A-Z]*'" || true; }
@@ -252,6 +310,10 @@ snap_checks "after install"
 
 say "browser (after install)"
 if [ "$sc" = offline ]; then browser_checks offline; else browser_checks online; fi
+say "firefox (after install)"
+if [ "$sc" = offline ]; then firefox_checks offline "after install"; else firefox_checks online "after install"; fi
+say "nsfw-guard (after install)"
+nsfw_checks
 
 say "reboot"
 ssh_ 'sudo systemctl reboot' || true
@@ -265,6 +327,10 @@ if [ "$sc" = networkmanager ]; then
 fi
 browser_checks online   # the test's offline rule is gone after a reboot: now online
 snap_checks "after reboot"
+say "firefox (after reboot)"
+firefox_checks online "after reboot"
+say "desktop session (after reboot)"
+desktop_checks
 
 say "re-run the installer on a protected machine"
 set +e
