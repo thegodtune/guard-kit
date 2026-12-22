@@ -202,6 +202,10 @@ browser_checks() {
     && pass "chromium: proxy site blocked by dns-guard" || fail "chromium: proxy site reachable ($(grep -oE 'net::ERR_[A-Z_]+' <<<"$out" | head -1))"
   out=$(chromium_load https://croxyproxy.com/)
   blocked "$out" && pass "chromium: listed proxy site blocked" || fail "chromium: listed proxy site reachable"
+  # Proxy and VPN sites only the HaGeZi bypass list (or the kit's own extra list) has.
+  local d; for d in anyproxy.site zerotier.com; do
+    ssh_ "dig +time=3 +tries=2 $d A | grep -q 'status: NXDOMAIN'" && pass "dns: $d blocked" || fail "dns: $d not blocked"
+  done
   if [ "${1:-}" = online ]; then
     out=$(chromium_load https://example.com/)
     grep -q 'Example Domain' <<<"$out" && pass "chromium: normal site loads" || fail "chromium: normal site doesn't load"

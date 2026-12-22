@@ -66,7 +66,7 @@ you pass `--force`.
 |---|---|
 | Browser policies | Chromium, Firefox ESR and Zen: BlockNSFW and Sieve force-installed, no private or guest windows, no VPN/proxy extensions, Tor/Tails sites blocked, the browser's own encrypted DNS locked off so it uses dns-guard. |
 | ExtensionGuard | Keeps those extensions installed and un-removable, and re-applies the policy if it's tampered with. |
-| dns-guard (`127.0.0.2`) | The DNS for every app: Cloudflare Families (blocks adult sites, forces Google/Bing SafeSearch) plus ~113,000 web proxies, cloud browsers and encrypted-DNS services, subdomains included. Lists refresh daily. |
+| dns-guard (`127.0.0.2`) | The DNS for every app: Cloudflare Families (blocks adult sites, forces Google/Bing SafeSearch) plus ~124,000 web proxies, VPN services, cloud browsers and encrypted-DNS services, subdomains included ([UT1](https://dsi.ut-capitole.fr/blacklists/) and [HaGeZi](https://github.com/hagezi/dns-blocklists) lists). Lists refresh daily. |
 | egress-guard | DNS can only leave the machine to the filtered servers; DNS-over-TLS and common VPN ports are blocked. Containers and VMs can't use other DNS either. |
 | hosts blocklist | ~8,400 adult domains in `/etc/hosts`. |
 | tor-guard | Stops and removes Tor, Tor Browser, Tor bridges, and any browser that isn't one of the managed ones, however it got there (Flatpak, Snap, AppImage, tarball, renamed). Blocks Flathub browser and Tor apps, and drops traffic to every Tor relay. |

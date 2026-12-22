@@ -258,7 +258,7 @@ mod_dns_guard() {
   for f in dns-guard.service dns-guard-update.service dns-guard-update.timer; do put "$c/$f" "/etc/systemd/system/$f"; done
   # Seed the lists (used when offline, replaced by the daily refresh online).
   install -d -m 755 /var/lib/dns-guard
-  for f in ut1 doh-domains doh-ips; do
+  for f in ut1 doh-domains doh-ips bypass; do
     [ -s "/var/lib/dns-guard/source-$f.txt" ] || cp "$KIT/data/dns-guard-$f.txt" "/var/lib/dns-guard/source-$f.txt"
   done
   # A stock dnsmasq service would take port 53 on every address.

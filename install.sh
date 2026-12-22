@@ -106,8 +106,8 @@ tsfw-kit will set this machine up so pornography can't be reached:
   - browsers: Chromium, Firefox and Zen get enforced policies (BlockNSFW and
     Sieve extensions, no private windows, filtered DNS). Any other browser
     (Brave, Chrome, Tor Browser, Flatpaks, AppImages...) is stopped and removed.
-  - DNS: everything goes through Cloudflare Families plus a block on ~113,000
-    proxy, cloud-browser and encrypted-DNS sites. VPN and DNS-bypass ports are
+  - DNS: everything goes through Cloudflare Families plus a block on ~124,000
+    proxy, VPN, cloud-browser and encrypted-DNS sites. VPN and DNS-bypass ports are
     blocked. Docker containers get the same filtering.
   - Tor is blocked at every level; explicit videos on disk are deleted.
   - Settings are locked (chattr +i) and services restart themselves.
