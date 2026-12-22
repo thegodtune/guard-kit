@@ -105,3 +105,12 @@ PY
   put "$tmp" "$GK_ETC/config.json"
   rm -f "$tmp"
 }
+
+# The social-media choices: "## Name" groups in dns-guard's social-block.txt.
+GK_SOCIAL_LIST="$KIT/components/dns-guard/social-block.txt"
+social_groups() { sed -n 's/^## //p' "$GK_SOCIAL_LIST"; }
+# social_domains GROUP...: the names each group blocks.
+social_domains() {
+  awk -v want="$(printf '%s\n' "$@")" 'BEGIN{n=split(want,w,"\n"); for(i=1;i<=n;i++) if(w[i]!="") ok[w[i]]=1}
+    /^## /{g=substr($0,4); next} /^#/||!NF{next} (g in ok){print}' "$GK_SOCIAL_LIST"
+}

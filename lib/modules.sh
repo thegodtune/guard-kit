@@ -247,11 +247,13 @@ mod_dns_guard() {
   local c="$KIT/components/dns-guard" f
   put "$c/update.py" /opt/dns-guard/update.py
   for f in dnsmasq.conf extra-block.txt allow.txt; do put "$c/$f" "/etc/dns-guard/$f"; done
-  # Social media (--block-social): once on, it stays on for every later re-run.
-  if [ "${GK_SOCIAL:-0}" = 1 ] || [ -f "$GK_ETC/block-social" ]; then
-    put "$c/social-block.txt" /etc/dns-guard/social-block.txt
-    : | write "$GK_ETC/block-social"
-    config_set block_social true
+  # Social media chosen at install (choose_social): only ever grows.
+  if [ -n "${GK_SOCIAL_GROUPS:-}" ]; then
+    printf '%s\n' "$GK_SOCIAL_GROUPS" | write "$GK_ETC/social-groups"
+    local g; mapfile -t g < <(printf '%s\n' "$GK_SOCIAL_GROUPS")
+    { echo "# Chosen at install: $(printf '%s\n' "$GK_SOCIAL_GROUPS" | paste -sd, | sed 's/,/, /g')"
+      social_domains "${g[@]}"; } | write /etc/dns-guard/social-block.txt
+    config_set social_groups "$(printf '%s\n' "$GK_SOCIAL_GROUPS" | python3 -Ic 'import json,sys;print(json.dumps(sys.stdin.read().split("\n")[:-1]))')"
   fi
   for f in dns-guard.service dns-guard-update.service dns-guard-update.timer; do put "$c/$f" "/etc/systemd/system/$f"; done
   # Seed the lists (used when offline, replaced by the daily refresh online).

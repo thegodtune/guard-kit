@@ -33,3 +33,7 @@ hidester.com
 kproxy.com
 4everproxy.com
 hide.me
+# Adult creator platforms and clip hosts (in case the upstream filter misses one).
+onlyfans.com
+fansly.com
+redgifs.com

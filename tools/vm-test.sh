@@ -109,7 +109,9 @@ git -C "$KIT" archive --format=tar HEAD > "$W/kit.tar" 2>/dev/null || tar -C "$K
 scp_ "$W/kit.tar" tester@127.0.0.1:/tmp/kit.tar
 ssh_ 'mkdir -p ~/kit && tar -xf /tmp/kit.tar -C ~/kit'
 args="--yes"
-[ "$sc" = networkmanager ] && args="$args --block-social"   # opt-in: only here
+# Social media: all blocked (networkmanager), all but Reddit (resolved), none (offline).
+[ "$sc" = networkmanager ] && args="$args --block-social"
+[ "$sc" = resolved ] && args="$args --block-social --social-allow Reddit"
 if [ "$sc" = offline ]; then
   b="$KIT/dist/guard-kit-bundle-debian$v-amd64.tar"
   [ -f "$b" ] || { echo "missing $b (tools/build-bundle.sh $v)"; exit 1; }
@@ -151,13 +153,13 @@ agent_checks() {
 
 # Social media: blocked only where --block-social was given, and for good.
 social_checks() {
-  local st
-  st=$(ssh_ 'dig +short +time=3 reddit.com A >/dev/null; dig +time=3 reddit.com A | grep -o "status: [A-Z]*"' || true)
-  if [ "$sc" = networkmanager ]; then
-    grep -q NXDOMAIN <<<"$st" && pass "social: reddit.com blocked ($1)" || fail "social: reddit.com not blocked ($1): $st"
-  else
-    grep -q NOERROR <<<"$st" && pass "social: reddit.com resolves without --block-social ($1)" || fail "social: reddit.com blocked without the option ($1): $st"
-  fi
+  status() { ssh_ "dig +time=3 +tries=2 $1 A | grep -o 'status: [A-Z]*'" || true; }
+  want() { grep -q "$2" <<<"$(status "$1")" && pass "social: $1 $3 ($4)" || fail "social: $1 not $3 ($4)"; }
+  case $sc in
+    networkmanager) want reddit.com NXDOMAIN blocked "$1"; want bsky.app NXDOMAIN blocked "$1" ;;
+    resolved)       want reddit.com NOERROR "left alone" "$1"; want x.com NXDOMAIN blocked "$1" ;;
+    *)              want reddit.com NOERROR "left alone" "$1" ;;
+  esac
 }
 
 # chromium_load URL: what real Chromium (as the normal user) gets. A blocked
@@ -188,6 +190,7 @@ say "AI agents (after install)"
 agent_checks
 
 [ "$sc" != offline ] && { say "social media (after install)"; social_checks "after install"; }
+
 
 say "browser (after install)"
 if [ "$sc" = offline ]; then browser_checks offline; else browser_checks online; fi

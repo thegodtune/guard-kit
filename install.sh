@@ -6,8 +6,12 @@
 #   --yes          don't ask for confirmation
 #   --bundle DIR   offline bundle to install packages from (found automatically
 #                  next to the kit or on a mounted USB drive)
-#   --block-social also block social media that allows adult content (Reddit,
-#                  X, Bluesky, Tumblr, Telegram web...) whole; stays on once set
+#   --block-social block, whole, all the social media that allows adult
+#                  content (Reddit, X, Bluesky, Tumblr, Telegram...) without
+#                  asking. Without it you're asked (unless --yes). Once a site
+#                  is blocked it stays blocked on every later re-run.
+#   --social-allow LIST
+#                  with --block-social: leave these unblocked, e.g. "Telegram,X"
 #   --agents-request FILE
 #                  your own wording for the standing request AI agents get
 #                  (kept for later re-runs; default: agents/standing-request.md)
@@ -28,18 +32,19 @@ for f in common detect packages dns modules; do
   . "$KIT/lib/$f.sh"
 done
 
-YES=0 FORCE=0 GK_BUNDLE_ARG="" GK_USER="${SUDO_USER:-}" GK_EG_PASSWORD="${GK_EG_PASSWORD:-}"
+YES=0 FORCE=0 GK_SOCIAL=0 GK_SOCIAL_ALLOW= GK_BUNDLE_ARG="" GK_USER="${SUDO_USER:-}" GK_EG_PASSWORD="${GK_EG_PASSWORD:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) YES=1 ;;
-    --block-social) export GK_SOCIAL=1 ;;
+    --block-social) GK_SOCIAL=1 ;;
+    --social-allow) GK_SOCIAL_ALLOW=$2; shift ;;
     --with-claude) ;;   # older option: AI agents now always get the request
     --agents-request) GK_AGENTS_REQUEST=$(realpath -e "$2") || exit 64; export GK_AGENTS_REQUEST; shift ;;
     --force) FORCE=1 ;;
     --bundle) GK_BUNDLE_ARG=$2; shift ;;
     --user) GK_USER=$2; shift ;;
     --extension-guard-password) GK_EG_PASSWORD=$2; shift ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     *) echo "unknown option: $1"; exit 64 ;;
   esac
   shift
@@ -59,6 +64,41 @@ if ! os_supported; then
   [ $FORCE = 1 ] || { echo "Nothing was changed. Use --force to try anyway."; exit 1; }
 fi
 
+# Social media that allows adult content: which to block. Asked once; a re-run
+# keeps every earlier choice and can only add to it.
+choose_social() {
+  local all prev chosen="" ans i n sel
+  mapfile -t all < <(social_groups)
+  prev=$(cat "$GK_ETC/social-groups" 2>/dev/null)
+  if [ $GK_SOCIAL = 1 ]; then
+    for i in "${all[@]}"; do
+      [[ ",${GK_SOCIAL_ALLOW// /}," == *",$i,"* ]] || chosen+="$i"$'\n'
+    done
+  elif [ -z "$prev" ] && [ $YES = 0 ] && [ -r /dev/tty ]; then
+    echo
+    echo "Social media that allows adult content: $(printf '%s, ' "${all[@]}" | sed 's/, $//')."
+    printf 'Block all of them? [Y/n] '; read -r ans < /dev/tty
+    if [[ ! "$ans" =~ ^[Nn] ]]; then
+      chosen=$(printf '%s\n' "${all[@]}")
+    elif have whiptail; then
+      local items=(); for i in "${all[@]}"; do items+=("$i" "$(social_domains "$i" | head -1)" ON); done
+      # Cancelled = nothing unticked: all blocked.
+      sel=$(whiptail --title "guard-kit: social media" --checklist \
+        "All of these will be blocked. Untick (space) the ones you DON'T want blocked, then press Enter." \
+        20 72 ${#all[@]} "${items[@]}" 3>&1 1>/dev/tty 2>&3 < /dev/tty) || sel=$(printf '"%s" ' "${all[@]}")
+      for i in "${all[@]}"; do [[ "$sel" == *"\"$i\""* ]] && chosen+="$i"$'\n'; done
+    else
+      n=0; for i in "${all[@]}"; do n=$((n+1)); echo "  $n) $i"; done
+      printf "Numbers of the ones you DON'T want blocked (e.g. 1 5), or Enter to block all: "; read -r ans < /dev/tty
+      n=0; for i in "${all[@]}"; do n=$((n+1)); [[ " $ans " == *" $n "* ]] || chosen+="$i"$'\n'; done
+    fi
+  fi
+  # Never fewer than before, in the list's own order.
+  GK_SOCIAL_GROUPS=$(for i in "${all[@]}"; do printf '%s\n%s\n' "$chosen" "$prev" | grep -qxF "$i" && echo "$i"; done)
+  export GK_SOCIAL_GROUPS
+}
+choose_social
+
 cat <<EOF
 
 guard-kit will set this machine up so pornography can't be reached:
@@ -71,8 +111,8 @@ guard-kit will set this machine up so pornography can't be reached:
     blocked. Docker containers get the same filtering.
   - Tor is blocked at every level; explicit videos on disk are deleted.
   - Settings are locked (chattr +i) and services restart themselves.
-$( [ "${GK_SOCIAL:-0}" = 1 ] && echo "  - Social media that allows adult content (Reddit, X, Bluesky, Tumblr...) is
-    blocked whole. This can't be switched off later." )
+$( [ -n "$GK_SOCIAL_GROUPS" ] && echo "  - Social media blocked whole: $(printf '%s\n' "$GK_SOCIAL_GROUPS" | paste -sd, | sed 's/,/, /g').
+    This can't be switched off later." )
   - AI agents (Claude Code, Codex, Gemini CLI, Copilot CLI and others) get a
     locked standing request to decline helping weaken or get around any of this.
 

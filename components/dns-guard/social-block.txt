@@ -1,37 +1,35 @@
 # Social media that allows adult content, blocked whole (a DNS filter can't
-# tell a safe post from an explicit one on the same site). Only installed with
-# --block-social. Each name also blocks all of its subdomains.
-# Reddit
+# tell a safe post from an explicit one on the same site). The installer asks
+# which to block; each "## Name" is one choice. Every name also blocks all of
+# its subdomains.
+## Reddit
 reddit.com
 redd.it
 redditmedia.com
 redditstatic.com
 reddituploads.com
-# X / Twitter
+## X
 x.com
 twitter.com
 t.co
 twimg.com
-# Bluesky
+## Bluesky
 bsky.app
 bsky.social
 bsky.network
-# Tumblr
+## Tumblr
 tumblr.com
-# Telegram (web and links; the desktop/mobile apps can also connect by IP)
+## Telegram
 telegram.org
 telegram.me
 t.me
-# Pixiv, DeviantArt
+## Pixiv
 pixiv.net
 pximg.net
+## DeviantArt
 deviantart.com
 deviantart.net
-# Mastodon: the largest instance, and instances known for adult content
+## Mastodon
 mastodon.social
 pawoo.net
 baraag.net
-# Creator platforms and clip hosts built around adult content
-onlyfans.com
-fansly.com
-redgifs.com
