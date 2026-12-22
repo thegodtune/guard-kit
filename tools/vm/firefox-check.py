@@ -70,6 +70,11 @@ def main():
         if err:
             raise SystemExit(f"NewSession: {err}")
         m.call("Marionette:SetContext", {"value": "chrome"})
+        # Newer Firefox runs privileged scripts only in a browser window's scope.
+        _, handles = m.call("WebDriver:GetChromeWindowHandles")
+        handles = handles if isinstance(handles, list) else (handles or {}).get("value", [])
+        if handles:
+            m.call("WebDriver:SwitchToWindow", {"handle": handles[0]})
         err, res = m.call("WebDriver:ExecuteScript", {
             "script": "return [Services.policies.status, Object.keys(Services.policies.getActivePolicies() || {})]",
             "args": []})

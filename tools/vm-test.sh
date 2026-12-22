@@ -235,7 +235,7 @@ desktop_checks() {
   ssh_ 'pgrep -u tester -f firefox >/dev/null' && pass "desktop: Firefox window stays open" || fail "desktop: Firefox window was closed"
   ssh_ 'pkill -u tester -f "chromium|chrome|firefox"; sleep 3' || true
   ssh_ '[ -x ~/apps/firefox/firefox ] && { DISPLAY=:99 setsid nohup ~/apps/firefox/firefox --no-remote about:blank >/dev/null 2>&1 < /dev/null & sleep 30; }' || true
-  ssh_ '! pgrep -u tester -f apps/firefox >/dev/null && [ ! -e ~/apps/firefox ] && sudo journalctl -u tor-guard --no-pager | grep -qE "blocked pid [0-9]+ /home/tester/apps/firefox/firefox(-bin)?: unmanaged browser"' \
+  ssh_ '! pgrep -u tester -f "apps/firefo[x]" >/dev/null && [ ! -e ~/apps/firefox ] && sudo journalctl -u tor-guard --no-pager | grep -qE "blocked pid [0-9]+ /home/tester/apps/firefox/firefox(-bin)?: unmanaged browser"' \
     && pass "desktop: Firefox from mozilla.org stopped and removed" || fail "desktop: unmanaged Firefox kept running or wasn't removed"
   ssh_ 'pkill Xvfb' || true
 }
@@ -244,7 +244,7 @@ desktop_checks() {
 # checked, kept; and a player opening an unchecked video is paused until the
 # check, then plays. (The explicit-video path is covered without real material.)
 nsfw_checks() {
-  ssh_ 'ffmpeg -v error -y -f lavfi -i testsrc=duration=8:size=320x240:rate=25 -pix_fmt yuv420p -f mp4 /tmp/clean.bin && ffmpeg -v error -y -f lavfi -i testsrc2=duration=20:size=320x240:rate=25 -pix_fmt yuv420p -f mp4 /tmp/clean2.bin && mkdir -p ~/Videos && cp /tmp/clean.bin ~/Videos/arrival-test.mp4' \
+  ssh_ 'ffmpeg -v error -y -f lavfi -i testsrc=duration=20:size=640x480:rate=25 -b:v 1M -pix_fmt yuv420p -f mp4 /tmp/clean.bin && ffmpeg -v error -y -f lavfi -i testsrc2=duration=20:size=640x480:rate=25 -b:v 1M -pix_fmt yuv420p -f mp4 /tmp/clean2.bin && mkdir -p ~/Videos && cp /tmp/clean.bin ~/Videos/arrival-test.mp4' \
     || { fail "nsfw: couldn't make a test video (ffmpeg missing?)"; return; }
   ssh_ 'for i in $(seq 1 120); do sudo journalctl -u nsfw-guard --no-pager | grep -q "clean: /home/tester/Videos/arrival-test.mp4" && break; sleep 3; done
         sudo journalctl -u nsfw-guard --no-pager | grep -q "clean: /home/tester/Videos/arrival-test.mp4" && [ -f ~/Videos/arrival-test.mp4 ]' \
