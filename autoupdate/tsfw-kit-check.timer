@@ -1,5 +1,5 @@
 [Unit]
-Description=guard-kit: daily check, in case something changed outside apt
+Description=tsfw-kit: daily check, in case something changed outside apt
 
 [Timer]
 OnCalendar=daily

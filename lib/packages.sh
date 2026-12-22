@@ -7,11 +7,12 @@
 find_bundle() {
   local name="debian${GK_OS_VERSION}-${GK_ARCH}" d
   GK_BUNDLE=""
-  for d in "${GK_BUNDLE_ARG:-}" "$KIT/bundle/$name" "$KIT/../guard-kit-bundle-$name" \
-           /media/*/*/guard-kit-bundle-"$name" /run/media/*/*/guard-kit-bundle-"$name" /mnt/guard-kit-bundle-"$name"; do
+  # (guard-kit-bundle-*: the same bundles from before the rename)
+  for d in "${GK_BUNDLE_ARG:-}" "$KIT/bundle/$name" "$KIT/../tsfw-kit-bundle-$name" "$KIT/../guard-kit-bundle-$name" \
+           /media/*/*/{tsfw,guard}-kit-bundle-"$name" /run/media/*/*/{tsfw,guard}-kit-bundle-"$name" /mnt/{tsfw,guard}-kit-bundle-"$name"; do
     [ -n "$d" ] && [ -f "$d/debs/Packages" ] && { GK_BUNDLE=$(cd "$d" && pwd); break; }
     # --bundle may point at the folder holding the per-OS bundles
-    local sub; for sub in "$name" "guard-kit-bundle-$name"; do
+    local sub; for sub in "$name" "tsfw-kit-bundle-$name" "guard-kit-bundle-$name"; do
       [ -n "$d" ] && [ -f "$d/$sub/debs/Packages" ] && { GK_BUNDLE=$(cd "$d/$sub" && pwd); break 2; }
     done
   done

@@ -1,4 +1,4 @@
-# guard-kit
+# tsfw-kit
 
 Blocks pornography on a Debian machine at every layer: browsers, DNS, network,
 Tor and files on disk. It is built so that switching it off takes deliberate,
@@ -9,10 +9,14 @@ are closed, and there is no uninstaller.
 It's for your own computer, or one you look after with its user's knowledge
 (for example a child's).
 
+*tsfw-kit*: "totally safe for work". It was called guard-kit until 1.2.0;
+re-running the installer on a guard-kit machine moves it over, keeping every
+setting and choice, with the old checker retired only once the new one runs.
+
 ## Install
 
 ```bash
-curl -fsSL https://github.com/thegodtune/guard-kit/releases/latest/download/get.sh -o get.sh
+curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.sh -o get.sh
 sudo bash get.sh
 ```
 
@@ -33,16 +37,16 @@ Options (pass them to `get.sh` or `install.sh`):
 
 ### Offline
 
-Download `guard-kit.tar.gz` and `SHA256SUMS` from the latest release, and the
-bundle for your version (`guard-kit-bundle-debian13-amd64.tar` and so on) from
-the [bundles release](https://github.com/thegodtune/guard-kit/releases/tag/bundles-1),
+Download `tsfw-kit.tar.gz` and `SHA256SUMS` from the latest release, and the
+bundle for your version (`tsfw-kit-bundle-debian13-amd64.tar` and so on) from
+the [bundles release](https://github.com/thegodtune/tsfw-kit/releases/tag/bundles-2),
 for example onto a USB drive. On the offline machine:
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS
-mkdir guard-kit && tar -xzf guard-kit.tar.gz -C guard-kit
-mkdir bundle && tar -xf guard-kit-bundle-debian13-amd64.tar -C bundle
-sudo guard-kit/install.sh --bundle bundle
+mkdir tsfw-kit && tar -xzf tsfw-kit.tar.gz -C tsfw-kit
+mkdir bundle && tar -xf tsfw-kit-bundle-debian13-amd64.tar -C bundle
+sudo tsfw-kit/install.sh --bundle bundle
 ```
 
 The installer also finds a bundle by itself next to the kit or on a mounted
@@ -70,14 +74,14 @@ you pass `--force`.
 | nsfw-guard | Checks every video on the machine with an offline classifier; explicit ones are blocked and deleted. |
 | Docker | Containers use Cloudflare Families. |
 | AI agents | A locked standing request, asking any AI assistant to decline helping weaken or get around these blocks, wherever common coding agents read their global instructions: Claude Code, Codex CLI, Gemini CLI, Qwen Code, GitHub Copilot CLI, opencode, Amp, Goose, Windsurf, Cline and Kiro. It goes to every login account and `/etc/skel`, and `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `QWEN.md` copies go in the kit's own folders. Anything else in those files is kept. |
-| guard-kit-check | After every `apt` run and daily, checks that every block still works and hasn't been changed, and notifies you if not. |
+| tsfw-kit-check | After every `apt` run and daily, checks that every block still works and hasn't been changed, and notifies you if not. |
 
 ## How it adapts
 
 The installer doesn't assume the machine looks like the one it was written on:
 
 - It finds where this OS actually puts each browser and which policy folders
-  it reads, and writes `/etc/guard-kit/browsers.json`.
+  it reads, and writes `/etc/tsfw-kit/browsers.json`.
 - It configures DNS through whatever manages it here (NetworkManager,
   systemd-resolved, Tailscale, or a plain `/etc/resolv.conf`), then checks
   the result end to end. If dns-guard can't run, DNS stays on Cloudflare

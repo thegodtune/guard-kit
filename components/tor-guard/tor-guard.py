@@ -94,7 +94,7 @@ BROWSER_NAMES = {
 }
 # The installer finds where this OS actually puts each managed browser and
 # records it here; the defaults below cover Debian if that file is missing.
-BROWSERS_FILE = "/etc/guard-kit/browsers.json"
+BROWSERS_FILE = "/etc/tsfw-kit/browsers.json"
 MANAGED_BROWSERS = {
     "/usr/lib/chromium/chromium",
     "/usr/lib/firefox-esr/firefox-esr",

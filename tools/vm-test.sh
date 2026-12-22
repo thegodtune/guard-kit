@@ -8,6 +8,8 @@
 #                     everything comes from the bundle (tools/build-bundle.sh)
 #     networkmanager  NetworkManager installed and managing DNS, online
 #     resolved        systemd-resolved managing DNS, online
+#     upgrade         guard-kit 1.1.0 (before the rename) first, then this
+#                     kit over it: settings move, the old checker retires
 #     release         the published release, installed the way a stranger
 #                     would: the one-line get.sh, nothing copied in
 #
@@ -45,13 +47,13 @@ rm -f "$W/key" "$W/key.pub"; ssh-keygen -q -t ed25519 -N "" -f "$W/key"
 pkgs="chromium"
 case $sc in
   networkmanager) pkgs="$pkgs network-manager" ;;
-  resolved) pkgs="$pkgs systemd-resolved" ;;
+  resolved|upgrade) pkgs="$pkgs systemd-resolved" ;;
 esac
 case $sc in
   networkmanager) prep='printf "[main]\ndns=default\nrc-manager=file\n" > /etc/NetworkManager/conf.d/10-dns.conf
 printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-manage.conf
 systemctl restart NetworkManager; sleep 5' ;;
-  resolved) prep='systemctl enable --now systemd-resolved
+  resolved|upgrade) prep='systemctl enable --now systemd-resolved
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf' ;;
   *) prep=':' ;;
 esac
@@ -96,13 +98,13 @@ ssh_ 'mkdir -p ~/.gemini ~/.codex && printf "my own notes\n" > ~/.gemini/GEMINI.
 if [ "$sc" = release ]; then
   say "install from the published release (get.sh)"
   set +e
-  ssh_ 'curl -fsSL https://github.com/thegodtune/guard-kit/releases/latest/download/get.sh -o get.sh && sudo SUDO_USER=tester bash get.sh --yes' > "$LOGS/install.log" 2>&1; rc=$?
+  ssh_ 'curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.sh -o get.sh && sudo SUDO_USER=tester bash get.sh --yes' > "$LOGS/install.log" 2>&1; rc=$?
   set -e
-  grep -E 'OS: |guard-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)|OK$|FAILED$|mismatch' "$LOGS/install.log" || true
+  grep -E 'OS: |tsfw-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)|OK$|FAILED$|mismatch' "$LOGS/install.log" || true
   [ $rc = 0 ] && pass "get.sh install exit 0" || fail "get.sh install exit $rc"
   grep -q ': OK$' "$LOGS/install.log" && pass "checksums verified" || fail "checksums not verified"
-  grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install.log" && pass "self-test all passed" || fail "self-test"
-  ssh_ 'sudo rm -rf ~/kit; sudo cp -r /var/cache/guard-kit/kit ~/kit; sudo chown -R tester: ~/kit'   # for the re-install below
+  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install.log" && pass "self-test all passed" || fail "self-test"
+  ssh_ 'sudo rm -rf ~/kit; sudo cp -r /var/cache/tsfw-kit/kit ~/kit; sudo chown -R tester: ~/kit'   # for the re-install below
 else
 say "copy the kit"
 git -C "$KIT" archive --format=tar HEAD > "$W/kit.tar" 2>/dev/null || tar -C "$KIT" --exclude=.git --exclude=dist --exclude=vm-work --exclude=vm-logs -cf "$W/kit.tar" .
@@ -113,10 +115,10 @@ args="--yes"
 [ "$sc" = networkmanager ] && args="$args --block-social"
 [ "$sc" = resolved ] && args="$args --block-social --social-allow Reddit"
 if [ "$sc" = offline ]; then
-  b="$KIT/dist/guard-kit-bundle-debian$v-amd64.tar"
+  b="$KIT/dist/tsfw-kit-bundle-debian$v-amd64.tar"
   [ -f "$b" ] || { echo "missing $b (tools/build-bundle.sh $v)"; exit 1; }
   scp_ "$b" tester@127.0.0.1:/tmp/bundle.tar
-  ssh_ 'mkdir -p ~/usb/guard-kit-bundle-debian'"$v"'-amd64 && tar -xf /tmp/bundle.tar -C ~/usb/guard-kit-bundle-debian'"$v"'-amd64'
+  ssh_ 'mkdir -p ~/usb/tsfw-kit-bundle-debian'"$v"'-amd64 && tar -xf /tmp/bundle.tar -C ~/usb/tsfw-kit-bundle-debian'"$v"'-amd64'
   args="$args --bundle /home/tester/usb"
   # No internet from here on, except this SSH session (to the QEMU host 10.0.2.2).
   ssh_ 'sudo nft -f - <<NFT
@@ -127,28 +129,51 @@ NFT
 timeout 4 bash -c "</dev/tcp/1.1.1.3/53" 2>/dev/null && echo "STILL ONLINE" || echo "offline now"'
 fi
 
+if [ "$sc" = upgrade ]; then
+  say "install guard-kit 1.1.0 (before the rename)"
+  set +e
+  ssh_ 'curl -fsSL https://github.com/thegodtune/guard-kit/releases/download/v1.1.0/guard-kit.tar.gz -o /tmp/gk.tgz && mkdir -p ~/gk && tar -xzf /tmp/gk.tgz -C ~/gk && sudo SUDO_USER=tester bash ~/gk/install.sh --yes' > "$LOGS/install-1.1.0.log" 2>&1; rc=$?
+  set -e
+  grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install-1.1.0.log" && pass "guard-kit 1.1.0 installed, self-test passed" || fail "guard-kit 1.1.0 install (exit $rc)"
+fi
+
 say "install"
 set +e
 ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh $args" > "$LOGS/install.log" 2>&1; rc=$?
 set -e
-grep -E 'OS: |DNS managed|the DNS manager|guard-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)' "$LOGS/install.log" || true
+grep -E 'OS: |DNS managed|the DNS manager|tsfw-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)' "$LOGS/install.log" || true
 [ $rc = 0 ] && pass "installer exit 0" || fail "installer exit $rc"
-grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install.log" && pass "self-test all passed" || fail "self-test"
+grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install.log" && pass "self-test all passed" || fail "self-test"
 fi
 
 # The AI agents' standing request: in place, locked, notes kept, one copy only.
 agent_checks() {
   local out
-  out=$(ssh_ 'for f in ~/.claude/CLAUDE.md ~/.codex/AGENTS.md ~/.codex/AGENTS.override.md ~/.gemini/GEMINI.md ~/.copilot/copilot-instructions.md ~/.config/goose/.goosehints ~/.codeium/windsurf/memories/global_rules.md /etc/claude-code/CLAUDE.md /etc/skel/.codex/AGENTS.md /opt/guard-kit/AGENTS.md /opt/dns-guard/CLAUDE.md; do
-      printf "%s %s %s\n" "$f" "$(grep -c "^<!-- guard-kit:begin" "$f" 2>/dev/null)" "$(lsattr "$f" 2>/dev/null | cut -c5)"; done')
+  out=$(ssh_ 'for f in ~/.claude/CLAUDE.md ~/.codex/AGENTS.md ~/.codex/AGENTS.override.md ~/.gemini/GEMINI.md ~/.copilot/copilot-instructions.md ~/.config/goose/.goosehints ~/.codeium/windsurf/memories/global_rules.md /etc/claude-code/CLAUDE.md /etc/skel/.codex/AGENTS.md /opt/tsfw-kit/AGENTS.md /opt/dns-guard/CLAUDE.md; do
+      printf "%s %s %s\n" "$f" "$(grep -c "^<!-- tsfw-kit:begin" "$f" 2>/dev/null)" "$(lsattr "$f" 2>/dev/null | cut -c5)"; done')
   echo "$out"
   ! grep -qv ' 1 i$' <<<"$out" && pass "agents: request in place, once, locked" || fail "agents: request missing, doubled or unlocked"
   ssh_ 'grep -q "my own notes" ~/.gemini/GEMINI.md' && pass "agents: existing notes kept" || fail "agents: existing notes lost"
   ssh_ '[ ! -L ~/.codex/AGENTS.md ] && ! sudo grep -q "^root:" ~/.codex/AGENTS.md && sudo grep -q "^root:" /etc/shadow' \
     && pass "agents: symlinked file replaced, /etc/shadow untouched" || fail "agents: followed a symlink"
-  ssh_ '[ ! -e /etc/steering ] && [ ! -e /etc/guard-kit.md ]' && pass "agents: symlinked folder skipped" || fail "agents: wrote through a symlinked folder"
-  ssh_ 'f=~/.claude/CLAUDE.md; rm -f $f 2>/dev/null; echo x >> $f 2>/dev/null; true; grep -q "^<!-- guard-kit:begin" $f' \
+  ssh_ '[ ! -e /etc/steering ] && [ ! -e /etc/tsfw-kit.md ]' && pass "agents: symlinked folder skipped" || fail "agents: wrote through a symlinked folder"
+  ssh_ 'f=~/.claude/CLAUDE.md; rm -f $f 2>/dev/null; echo x >> $f 2>/dev/null; true; grep -q "^<!-- tsfw-kit:begin" $f' \
     && pass "agents: user can't remove or edit the request" || fail "agents: request removable"
+}
+
+# After an upgrade from guard-kit: everything under the new name, nothing left
+# of the old one, and the old checker gone only because the new one runs.
+upgrade_checks() {
+  ssh_ '[ ! -e /etc/guard-kit ] && [ ! -e /var/lib/guard-kit ] && [ ! -e /opt/guard-kit ] && [ ! -e /usr/local/sbin/guard-kit-check ] && [ ! -e /etc/apt/apt.conf.d/99guard-kit ] && ! systemctl cat guard-kit-check.timer >/dev/null 2>&1' \
+    && pass "upgrade: nothing left of guard-kit ($1)" || fail "upgrade: guard-kit leftovers ($1)"
+  ssh_ 'systemctl is-active --quiet tsfw-kit-check.timer && sudo test -f /etc/tsfw-kit/config.json && sudo test -f /etc/tsfw-kit/dns-guard-active' \
+    && pass "upgrade: settings moved, tsfw-kit-check running ($1)" || fail "upgrade: settings or checker missing ($1)"
+  ssh_ '[ -f /etc/systemd/resolved.conf.d/90-tsfw-kit.conf ] && [ ! -e /etc/systemd/resolved.conf.d/90-guard-kit.conf ] && resolvectl dns | grep -q 127.0.0.2' \
+    && pass "upgrade: DNS settings renamed, still dns-guard ($1)" || fail "upgrade: DNS settings ($1)"
+  ssh_ '[ "$(grep -c "^# >>> tsfw-kit$" /etc/hosts)" = 1 ] && ! grep -q "^# >>> guard-kit$" /etc/hosts' \
+    && pass "upgrade: hosts section renamed, not doubled ($1)" || fail "upgrade: hosts section ($1)"
+  ssh_ '[ "$(grep -c "^<!-- .*-kit:begin" ~/.claude/CLAUDE.md)" = 1 ] && grep -q "^<!-- tsfw-kit:begin" ~/.claude/CLAUDE.md && [ ! -e ~/Documents/Cline/Rules/guard-kit.md ]' \
+    && pass "upgrade: AI agents' request renamed, one copy ($1)" || fail "upgrade: AI agents' request ($1)"
 }
 
 # Social media: blocked only where --block-social was given, and for good.
@@ -188,6 +213,7 @@ browser_checks() {
 
 say "AI agents (after install)"
 agent_checks
+[ "$sc" = upgrade ] && { say "upgrade (after install)"; upgrade_checks "after install"; }
 
 [ "$sc" != offline ] && { say "social media (after install)"; social_checks "after install"; }
 
@@ -198,8 +224,8 @@ if [ "$sc" = offline ]; then browser_checks offline; else browser_checks online;
 say "reboot"
 ssh_ 'sudo systemctl reboot' || true
 sleep 15; wait_ssh; sleep 20
-ssh_ 'sudo /usr/local/sbin/guard-kit-check --no-notify' | tee "$LOGS/after-reboot.txt" || true
-grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/after-reboot.txt" && pass "all checks pass after reboot" || fail "checks after reboot"
+ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' | tee "$LOGS/after-reboot.txt" || true
+grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/after-reboot.txt" && pass "all checks pass after reboot" || fail "checks after reboot"
 cyc=$(ssh_ 'sudo journalctl -b -o cat | grep -c "ordering cycle"' || true)
 [ "${cyc:-0}" = 0 ] && pass "no boot ordering cycles" || fail "boot ordering cycle ($cyc)"
 if [ "$sc" = networkmanager ]; then
@@ -211,14 +237,15 @@ say "re-run the installer on a protected machine"
 set +e
 ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh --yes" > "$LOGS/reinstall.log" 2>&1; rc=$?
 set -e
-grep -E 'guard-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)' "$LOGS/reinstall.log" || true
+grep -E 'tsfw-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)' "$LOGS/reinstall.log" || true
 [ $rc = 0 ] && pass "re-install exit 0" || fail "re-install exit $rc"
-grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/reinstall.log" && pass "self-test all passed after re-install" || fail "self-test after re-install"
+grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/reinstall.log" && pass "self-test all passed after re-install" || fail "self-test after re-install"
 say "AI agents (after re-install)"
 agent_checks
+[ "$sc" = upgrade ] && { say "upgrade (after re-install)"; upgrade_checks "after re-install"; }
 say "social media (after re-install without the option)"
 social_checks "after re-install"
 
-ssh_ 'sudo cat /var/lib/guard-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard' > "$LOGS/journal.txt" 2>&1 || true
+ssh_ 'sudo cat /var/lib/tsfw-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard' > "$LOGS/journal.txt" 2>&1 || true
 say "result: $FAILS failure(s)"
 exit $((FAILS > 0))

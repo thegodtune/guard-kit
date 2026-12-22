@@ -1,5 +1,5 @@
 #!/bin/bash
-# guard-kit installer: blocks pornography on a Debian machine, at every layer.
+# tsfw-kit installer: blocks pornography on a Debian machine, at every layer.
 #
 #   sudo ./install.sh [--yes] [--bundle DIR] [--block-social] [--user NAME] [--force]
 #
@@ -69,7 +69,7 @@ fi
 choose_social() {
   local all prev chosen="" ans i n sel
   mapfile -t all < <(social_groups)
-  prev=$(cat "$GK_ETC/social-groups" 2>/dev/null)
+  prev=$(cat "$GK_ETC/social-groups" 2>/dev/null || cat /etc/guard-kit/social-groups 2>/dev/null)
   if [ $GK_SOCIAL = 1 ]; then
     for i in "${all[@]}"; do
       [[ ",${GK_SOCIAL_ALLOW// /}," == *",$i,"* ]] || chosen+="$i"$'\n'
@@ -83,7 +83,7 @@ choose_social() {
     elif have whiptail; then
       local items=(); for i in "${all[@]}"; do items+=("$i" "$(social_domains "$i" | head -1)" ON); done
       # Cancelled = nothing unticked: all blocked.
-      sel=$(whiptail --title "guard-kit: social media" --checklist \
+      sel=$(whiptail --title "tsfw-kit: social media" --checklist \
         "All of these will be blocked. Untick (space) the ones you DON'T want blocked, then press Enter." \
         20 72 ${#all[@]} "${items[@]}" 3>&1 1>/dev/tty 2>&3 < /dev/tty) || sel=$(printf '"%s" ' "${all[@]}")
       for i in "${all[@]}"; do [[ "$sel" == *"\"$i\""* ]] && chosen+="$i"$'\n'; done
@@ -101,7 +101,7 @@ choose_social
 
 cat <<EOF
 
-guard-kit will set this machine up so pornography can't be reached:
+tsfw-kit will set this machine up so pornography can't be reached:
 
   - browsers: Chromium, Firefox and Zen get enforced policies (BlockNSFW and
     Sieve extensions, no private windows, filtered DNS). Any other browser
@@ -126,6 +126,7 @@ if [ $YES = 0 ]; then
   [ "$answer" = YES ] || { echo "Nothing was changed."; exit 1; }
 fi
 
+migrate_guard_kit   # a machine set up before the rename
 install -d -m 755 "$GK_ETC" "$GK_STATE"
 : > "$GK_STATUS"
 find_bundle
@@ -147,10 +148,11 @@ step "dns-guard"                        mod_dns_guard
 step "after-update check"               mod_autocheck
 step "installed copy"                   mod_install_copy
 step "AI agents' standing request"      mod_agents
+step "retire guard-kit (old name)"      mod_retire_guard_kit
 
 say ""
 say "######## self-test"
-/usr/local/sbin/guard-kit-check --no-notify || true
+/usr/local/sbin/tsfw-kit-check --no-notify || true
 
 say ""
 say "######## summary"
