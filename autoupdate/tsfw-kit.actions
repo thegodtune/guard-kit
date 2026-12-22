@@ -1,0 +1,2 @@
+# tsfw-kit: after every dnf transaction, check the blocking setup still works.
+post_transaction::::/usr/bin/systemctl --no-block start tsfw-kit-check.service

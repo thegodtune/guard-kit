@@ -16,7 +16,7 @@ detect_os() {
       *) GK_OS_VERSION=$(cut -d. -f1 /etc/debian_version 2>/dev/null | tr -dc '0-9') ;;
     esac
   fi
-  GK_ARCH=$(dpkg --print-architecture 2>/dev/null || uname -m)
+  GK_ARCH=$(dpkg --print-architecture 2>/dev/null || uname -m | sed 's/^x86_64$/amd64/; s/^aarch64$/arm64/')
   export GK_OS_ID GK_OS_VERSION GK_OS_CODENAME GK_ARCH
 }
 
@@ -63,19 +63,22 @@ def elf(p):
         return False
 
 def package_files(pkg):
-    try:
-        out = subprocess.run(["dpkg", "-L", pkg], capture_output=True, text=True).stdout
+    for cmd in (["dpkg", "-L", pkg], ["rpm", "-ql", pkg]):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True).stdout
+        except OSError:
+            continue
         return [l for l in out.splitlines() if os.path.isfile(l)]
-    except OSError:
-        return []
+    return []
 
 managed, found = set(), {}
 # Each browser: (name, packages, executable names, fallback paths)
 for name, pkgs, exes, fallbacks in [
     ("chromium", ["chromium", "chromium-browser"], {"chromium", "chromium-browser"},
-     ["/usr/lib/chromium/chromium", "/usr/lib/chromium-browser/chromium-browser"]),
+     ["/usr/lib/chromium/chromium", "/usr/lib/chromium-browser/chromium-browser",
+      "/usr/lib64/chromium-browser/chromium-browser"]),
     ("firefox", ["firefox-esr", "firefox"], {"firefox-esr", "firefox", "firefox-bin"},
-     ["/usr/lib/firefox-esr/firefox-esr", "/usr/lib/firefox/firefox"]),
+     ["/usr/lib/firefox-esr/firefox-esr", "/usr/lib/firefox/firefox", "/usr/lib64/firefox/firefox"]),
     ("epiphany", ["epiphany-browser"], {"epiphany"}, ["/usr/bin/epiphany"]),
 ]:
     paths = [p for pkg in pkgs for p in package_files(pkg)

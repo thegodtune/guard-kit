@@ -21,7 +21,7 @@ mod_detect() {
   python3 -I -c "import json; d=json.load(open('$GK_ETC/browsers.json')); print('  managed browsers:', ', '.join(d['managed']) or 'none found')"
 }
 
-# --- apt pin: unfiltered browsers and Tor can't be installed ----------------------
+# --- apt pin: unfiltered browsers and Tor can't be installed (dnf: lib/os/fedora.sh)
 mod_apt_pin() {
   put "$KIT/system/apt-pin" /etc/apt/preferences.d/no-unfiltered-browsers
   config_add_component apt-pin
@@ -148,9 +148,10 @@ mod_nsfw_guard() {
   systemctl stop nsfw-guard 2>/dev/null || true
   rm -rf "$dest"; mkdir -p "$dest"
   cp -a "$src/guard.py" "$src/classifier.py" "$src/models" "$dest/"
-  python3 -m venv "$dest/venv"
+  local python=python3; declare -F os_nsfw_python >/dev/null && python=$(os_nsfw_python)
+  "$python" -m venv "$dest/venv"
   local pip=("$dest/venv/bin/pip" install -q --disable-pip-version-check)
-  local py; py=$(python3 -c 'import sys;print("%d%d"%sys.version_info[:2])')
+  local py; py=$("$python" -c 'import sys;print("%d%d"%sys.version_info[:2])')
   # Wheels for this Python from the bundle; PyPI if online; pinned set first.
   if [ -n "$GK_BUNDLE" ] && [ -d "$GK_BUNDLE/wheels" ]; then
     "${pip[@]}" --no-index --find-links "$GK_BUNDLE/wheels" -r "$src/requirements.txt" 2>/dev/null \
@@ -257,6 +258,9 @@ mod_dns_guard() {
   for f in dns-guard.service dns-guard-update.service dns-guard-update.timer; do put "$c/$f" "/etc/systemd/system/$f"; done
   # Seed the lists (used when offline, replaced by the daily refresh online).
   install -d -m 755 /var/lib/dns-guard
+  # SELinux (Fedora): the confined dnsmasq and nft read these lists, and both
+  # may read configuration (etc_t); new files here inherit it.
+  declare -F os_label >/dev/null && os_label /var/lib/dns-guard etc_t
   for f in ut1 doh-domains doh-ips bypass; do
     [ -s "/var/lib/dns-guard/source-$f.txt" ] || cp "$KIT/data/dns-guard-$f.txt" "/var/lib/dns-guard/source-$f.txt"
   done
@@ -289,7 +293,7 @@ mod_dns_guard() {
 mod_autocheck() {
   local a="$KIT/autoupdate"
   put "$a/tsfw-kit-check" /usr/local/sbin/tsfw-kit-check 755
-  put "$a/99tsfw-kit" /etc/apt/apt.conf.d/99tsfw-kit
+  if declare -F os_pkg_hook >/dev/null; then os_pkg_hook; else put "$a/99tsfw-kit" /etc/apt/apt.conf.d/99tsfw-kit; fi
   put "$a/tsfw-kit-check.service" /etc/systemd/system/tsfw-kit-check.service
   put "$a/tsfw-kit-check.timer" /etc/systemd/system/tsfw-kit-check.timer
   systemctl daemon-reload

@@ -1,9 +1,9 @@
 #!/bin/bash
-# Installs the kit in a real Debian VM (KVM) and checks it end to end:
+# Installs the kit in a real VM (KVM) and checks it end to end:
 # install, Chromium obeying the policies, a reboot, and a re-install.
 #
 #   tools/vm-test.sh OS SCENARIO
-#   OS: 12|13|14 (Debian), ubuntu-22.04|ubuntu-24.04|ubuntu-26.04
+#   OS: 12|13|14 (Debian), ubuntu-22.04|ubuntu-24.04|ubuntu-26.04, fedora-44|fedora-45
 #   SCENARIO:
 #     offline         plain DNS; the VM has no internet during the install, so
 #                     everything comes from the bundle (tools/build-bundle.sh)
@@ -23,9 +23,22 @@ case $v in
   13) img=https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2 ;;
   14) img=https://cloud.debian.org/images/cloud/forky/daily/latest/debian-14-genericcloud-amd64-daily.qcow2 ;;
   ubuntu-*) img=https://cloud-images.ubuntu.com/releases/${v#ubuntu-}/release/${v}-server-cloudimg-amd64.img ;;
+  fedora-*) d=https://dl.fedoraproject.org/pub/fedora/linux/releases/${v#fedora-}/Cloud/x86_64/images
+            # The listing from the master server, the image from a mirror (the master is slow).
+            img=${d/dl.fedoraproject.org/download.fedoraproject.org}/$(curl -fsSL --retry 3 "$d/" | grep -oE 'Fedora-Cloud-Base-Generic-[^"]*x86_64\.qcow2' | sort -V | tail -1) ;;
   *) echo "unknown OS $v"; exit 64 ;;
 esac
-case $v in ubuntu-*) distro="Ubuntu ${v#ubuntu-}"; bid="ubuntu${v#ubuntu-}" ;; *) distro="Debian $v"; bid="debian$v" ;; esac
+case $v in
+  ubuntu-*) distro="Ubuntu ${v#ubuntu-}"; bid="ubuntu${v#ubuntu-}" ;;
+  fedora-*) distro="Fedora ${v#fedora-}"; bid="fedora${v#fedora-}" ;;
+  *) distro="Debian $v"; bid="debian$v" ;;
+esac
+# Each OS's browser commands (Ubuntu's are snaps; Fedora's Chromium is chromium-browser).
+case $v in
+  ubuntu-*) CHROME=/snap/bin/chromium; FX=/snap/bin/firefox ;;
+  fedora-*) CHROME=chromium-browser; FX=firefox ;;
+  *) CHROME=chromium; FX=firefox-esr ;;
+esac
 W="$KIT/vm-work/$v-$sc"; LOGS="$KIT/vm-logs/$v-$sc"; mkdir -p "$W" "$LOGS" "$KIT/vm-work/images"
 PORT=$((2200 + $(printf '%s' "$v-$sc" | cksum | cut -d' ' -f1) % 5000)); FAILS=0
 [ -w /dev/kvm ] || { echo "/dev/kvm is not available: a VM would be too slow to test with."; exit 1; }
@@ -56,20 +69,29 @@ wait_ssh() {
 
 say "image: $distro"
 base="$KIT/vm-work/images/$v.qcow2"
-[ -f "$base" ] || curl -fL --retry 3 -o "$base" "$img"
+# Resumed after a dropped connection; kept only once complete.
+[ -f "$base" ] || { curl -fL --retry 5 --retry-all-errors -C - -o "$base.part" "$img" && mv "$base.part" "$base"; }
 rm -f "$W/disk.qcow2"; qemu-img create -q -f qcow2 -F qcow2 -b "$base" "$W/disk.qcow2" 16G
 rm -f "$W/key" "$W/key.pub"; ssh-keygen -q -t ed25519 -N "" -f "$W/key"
 
 # cloud-init: a normal user with sudo, plus what this scenario needs.
 # Ubuntu's Firefox and Chromium are snaps, installed by prepare.sh below.
-case $v in ubuntu-*) pkgs="snapd"; snaps="snap wait system seed.loaded; snap install firefox; snap install chromium" ;; *) pkgs="chromium firefox-esr"; snaps=":" ;; esac
+case $v in
+  ubuntu-*) pkgs="snapd"; snaps="snap wait system seed.loaded; snap install firefox; snap install chromium" ;;
+  fedora-*) pkgs="chromium firefox"; snaps=":" ;;
+  *) pkgs="chromium firefox-esr"; snaps=":" ;;
+esac
 # For the desktop checks: a virtual screen, and Firefox from mozilla.org in the
 # home folder - a browser the kit doesn't manage, which tor-guard must stop.
-desktop='apt-get install -y -qq xvfb libgtk-3-0t64 libasound2t64 libdbus-glib-1-2 libx11-xcb1 >/dev/null 2>&1 || apt-get install -y -qq xvfb libgtk-3-0 libasound2 libdbus-glib-1-2 libx11-xcb1 >/dev/null
-mkdir -p /home/tester/apps && curl -fsSL "https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US" -o /tmp/ff.tar.xz && tar -xf /tmp/ff.tar.xz -C /home/tester/apps && chown -R tester: /home/tester/apps'
+case $v in
+  fedora-*) desktop='dnf -y -q install xorg-x11-server-Xvfb gtk3 alsa-lib dbus-glib libX11-xcb xz >/dev/null' ;;
+  *) desktop='apt-get install -y -qq xvfb libgtk-3-0t64 libasound2t64 libdbus-glib-1-2 libx11-xcb1 >/dev/null 2>&1 || apt-get install -y -qq xvfb libgtk-3-0 libasound2 libdbus-glib-1-2 libx11-xcb1 >/dev/null' ;;
+esac
+desktop="$desktop
+mkdir -p /home/tester/apps && curl -fsSL \"https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US\" -o /tmp/ff.tar.xz && tar -xf /tmp/ff.tar.xz -C /home/tester/apps && chown -R tester: /home/tester/apps"
 
 case $sc in
-  networkmanager) pkgs="$pkgs network-manager" ;;
+  networkmanager) case $v in fedora-*) pkgs="$pkgs NetworkManager" ;; *) pkgs="$pkgs network-manager" ;; esac ;;
   resolved|upgrade) pkgs="$pkgs systemd-resolved" ;;
 esac
 case $sc in
@@ -80,6 +102,11 @@ systemctl restart NetworkManager; sleep 5' ;;
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf' ;;
   *) prep=':' ;;
 esac
+# Fedora runs resolved by default, /etc/resolv.conf linked into it: here
+# NetworkManager alone manages DNS, as on a machine with resolved switched off.
+case $v-$sc in fedora-*-networkmanager) prep="systemctl disable --now systemd-resolved
+[ -L /etc/resolv.conf ] && rm -f /etc/resolv.conf
+$prep" ;; esac
 {
   echo "#cloud-config"
   echo "users:"
@@ -222,7 +249,7 @@ assert bad(\"/snap/brave/42/opt/brave.com/brave/brave\")
 # policies loaded, and what it really shows for blocked and normal sites.
 firefox_checks() {
   local out prof fx
-  case $v in ubuntu-*) fx=/snap/bin/firefox; prof='~/snap/firefox/common/fx-check' ;; *) fx=firefox-esr; prof='~/fx-check' ;; esac
+  case $v in ubuntu-*) fx=$FX; prof='~/snap/firefox/common/fx-check' ;; *) fx=$FX; prof='~/fx-check' ;; esac
   scp_ "$KIT/tools/vm/firefox-check.py" tester@127.0.0.1:/tmp/firefox-check.py
   out=$(ssh_ "rm -rf $prof; timeout 400 python3 -I /tmp/firefox-check.py $prof $fx" 2>&1 || true)
   echo "$out" | cut -c1-160 > "$LOGS/firefox-$2.txt"
@@ -240,7 +267,7 @@ firefox_checks() {
 # and stay; Firefox from mozilla.org, run from the home folder, is stopped and removed.
 desktop_checks() {
   local chrome fx
-  case $v in ubuntu-*) chrome=/snap/bin/chromium; fx=/snap/bin/firefox ;; *) chrome=chromium; fx=firefox-esr ;; esac
+  chrome=$CHROME; fx=$FX
   ssh_ "setsid nohup Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 < /dev/null & sleep 3
         DISPLAY=:99 setsid nohup $chrome --no-first-run about:blank >/dev/null 2>&1 < /dev/null &
         DISPLAY=:99 setsid nohup $fx about:blank >/dev/null 2>&1 < /dev/null &
@@ -287,7 +314,7 @@ social_checks() {
 
 # chromium_load URL: what real Chromium (as the normal user) gets. A blocked
 # page has an empty DOM and a "Page load failed: net::ERR_..." line.
-chromium_load() { ssh_ "PATH=\$PATH:/snap/bin timeout 60 chromium --headless=new --disable-gpu --dump-dom $1 2>&1" || true; }
+chromium_load() { ssh_ "PATH=\$PATH:/snap/bin timeout 60 ${CHROME##*/} --headless=new --disable-gpu --dump-dom $1 2>&1" || true; }
 blocked() { grep -q 'Page load failed: net::ERR_' <<<"$1" && ! grep -q '<body' <<<"$1"; }
 
 browser_checks() {
@@ -363,6 +390,11 @@ snap_checks "after re-install"
 say "social media (after re-install without the option)"
 social_checks "after re-install"
 
+# SELinux (Fedora): the kit must work without a single denial.
+if ssh_ 'command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]'; then
+  ssh_ 'sudo journalctl --no-pager -o cat | grep -E "avc: +denied"' > "$LOGS/selinux.txt" 2>&1 || true
+  [ ! -s "$LOGS/selinux.txt" ] && pass "selinux: enforcing, no denials" || fail "selinux: $(wc -l < "$LOGS/selinux.txt") denials: $(head -1 "$LOGS/selinux.txt" | cut -c1-200)"
+fi
 ssh_ 'sudo journalctl --no-pager -u nsfw-guard -u tor-guard' > "$LOGS/guards-all-boots.txt" 2>&1 || true
 ssh_ 'sudo cat /var/lib/tsfw-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard' > "$LOGS/journal.txt" 2>&1 || true
 say "result: $FAILS failure(s)"

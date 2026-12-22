@@ -1,6 +1,6 @@
 name: VM tests
 
-# Real Debian VMs (KVM): install, Chromium obeying the policies, reboot, re-install.
+# Real VMs (KVM): install, Chromium obeying the policies, reboot, re-install.
 on:
   push:
     branches: [main]
@@ -28,6 +28,13 @@ jobs:
           - {os: ubuntu-24.04, scenario: resolved}
           - {os: ubuntu-26.04, scenario: networkmanager}
           - {os: ubuntu-26.04, scenario: resolved}
+          # Fedora: dnf, RPM Fusion's ffmpeg, SELinux enforcing.
+          - {os: fedora-44, scenario: offline}
+          - {os: fedora-45, scenario: offline}
+          - {os: fedora-44, scenario: networkmanager}
+          - {os: fedora-44, scenario: resolved}
+          - {os: fedora-45, scenario: networkmanager}
+          - {os: fedora-45, scenario: resolved}
     name: ${{ matrix.os }} / ${{ matrix.scenario }}
     steps:
       - uses: actions/checkout@v4
