@@ -90,6 +90,9 @@ boot
 for i in $(seq 1 120); do ssh_ test -f /var/lib/cloud/ready-for-test && break; sleep 5; done
 ssh_ 'cat /etc/os-release | grep PRETTY; python3 -V; readlink -f /etc/resolv.conf; systemctl is-active NetworkManager systemd-resolved 2>/dev/null | tr "\n" " "' | tee "$LOGS/vm-info.txt"
 
+say "AI agents: existing notes, and symlinks that try to lead root elsewhere"
+ssh_ 'mkdir -p ~/.gemini ~/.codex && printf "my own notes\n" > ~/.gemini/GEMINI.md && ln -sfn /etc/shadow ~/.codex/AGENTS.md && ln -sfn /etc ~/.kiro'
+
 if [ "$sc" = release ]; then
   say "install from the published release (get.sh)"
   set +e
@@ -130,6 +133,21 @@ grep -E 'OS: |DNS managed|the DNS manager|guard-kit-check:|  FAIL|^  (FAILED|deg
 grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install.log" && pass "self-test all passed" || fail "self-test"
 fi
 
+# The AI agents' standing request: in place, locked, notes kept, one copy only.
+agent_checks() {
+  local out
+  out=$(ssh_ 'for f in ~/.claude/CLAUDE.md ~/.codex/AGENTS.md ~/.codex/AGENTS.override.md ~/.gemini/GEMINI.md ~/.copilot/copilot-instructions.md ~/.config/goose/.goosehints ~/.codeium/windsurf/memories/global_rules.md /etc/claude-code/CLAUDE.md /etc/skel/.codex/AGENTS.md /opt/guard-kit/AGENTS.md /opt/dns-guard/CLAUDE.md; do
+      printf "%s %s %s\n" "$f" "$(grep -c "^<!-- guard-kit:begin" "$f" 2>/dev/null)" "$(lsattr "$f" 2>/dev/null | cut -c5)"; done')
+  echo "$out"
+  ! grep -qv ' 1 i$' <<<"$out" && pass "agents: request in place, once, locked" || fail "agents: request missing, doubled or unlocked"
+  ssh_ 'grep -q "my own notes" ~/.gemini/GEMINI.md' && pass "agents: existing notes kept" || fail "agents: existing notes lost"
+  ssh_ '[ ! -L ~/.codex/AGENTS.md ] && ! sudo grep -q "^root:" ~/.codex/AGENTS.md && sudo grep -q "^root:" /etc/shadow' \
+    && pass "agents: symlinked file replaced, /etc/shadow untouched" || fail "agents: followed a symlink"
+  ssh_ '[ ! -e /etc/steering ] && [ ! -e /etc/guard-kit.md ]' && pass "agents: symlinked folder skipped" || fail "agents: wrote through a symlinked folder"
+  ssh_ 'f=~/.claude/CLAUDE.md; rm -f $f 2>/dev/null; echo x >> $f 2>/dev/null; true; grep -q "^<!-- guard-kit:begin" $f' \
+    && pass "agents: user can't remove or edit the request" || fail "agents: request removable"
+}
+
 # chromium_load URL: what real Chromium (as the normal user) gets. A blocked
 # page has an empty DOM and a "Page load failed: net::ERR_..." line.
 chromium_load() { ssh_ "timeout 60 chromium --headless=new --disable-gpu --dump-dom $1 2>&1" || true; }
@@ -154,6 +172,9 @@ browser_checks() {
   ssh_ 'sudo systemctl is-active egress-guard dns-guard tor-guard nsfw-guard ExtensionGuard' | tr '\n' ' '; echo
 }
 
+say "AI agents (after install)"
+agent_checks
+
 say "browser (after install)"
 if [ "$sc" = offline ]; then browser_checks offline; else browser_checks online; fi
 
@@ -175,6 +196,9 @@ ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh --yes" > "$LOGS/reinstall.log"
 set -e
 grep -E 'guard-kit-check:|  FAIL|^  (FAILED|degraded|Everything|Installed|NOT)' "$LOGS/reinstall.log" || true
 [ $rc = 0 ] && pass "re-install exit 0" || fail "re-install exit $rc"
+grep -q 'guard-kit-check: \([0-9]*\)/\1 passed' "$LOGS/reinstall.log" && pass "self-test all passed after re-install" || fail "self-test after re-install"
+say "AI agents (after re-install)"
+agent_checks
 
 ssh_ 'sudo cat /var/lib/guard-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard' > "$LOGS/journal.txt" 2>&1 || true
 say "result: $FAILS failure(s)"

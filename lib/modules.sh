@@ -290,22 +290,88 @@ mod_autocheck() {
   config_add_component autocheck
 }
 
-# --- optional: Claude standing request ------------------------------------------
-mod_claude() {
-  local tpl="$KIT/claude/standing-request.md" f
-  for f in /etc/claude-code/CLAUDE.md "$GK_HOME/.claude/CLAUDE.md"; do
-    install -d "$(dirname "$f")"
-    unlock "$f"
-    if [ -s "$f" ] && ! grep -q '^# Standing request' "$f"; then
-      { echo; cat "$tpl"; } >> "$f"           # keep whatever else is there
-    elif ! cmp -s "$tpl" "$f"; then
-      install -m 644 "$tpl" "$f"
-    fi
-    [[ "$f" == "$GK_HOME"/* ]] && chown "$GK_USER:$GK_USER" "$f" "$(dirname "$f")"
-    lock "$f"
+# --- AI agents: a standing request not to help weaken any of this --------------
+# Written, locked, wherever the common coding agents read global instructions,
+# for every person with a login here (and /etc/skel for new ones), plus copies
+# inside the kit's own folders for an agent that is opened there. Anything else
+# already in those files is kept; only guard-kit's marked block is replaced.
+GK_AGENT_FILES=(
+  .claude/CLAUDE.md                          # Claude Code
+  .codex/AGENTS.md .codex/AGENTS.override.md # Codex CLI (the override wins if present)
+  .gemini/GEMINI.md                          # Gemini CLI
+  .qwen/QWEN.md                              # Qwen Code
+  .copilot/copilot-instructions.md           # GitHub Copilot CLI
+  .config/opencode/AGENTS.md                 # opencode
+  .config/amp/AGENTS.md .config/AGENTS.md    # Amp
+  .config/goose/.goosehints                  # Goose
+  .codeium/windsurf/memories/global_rules.md # Windsurf
+  Documents/Cline/Rules/guard-kit.md         # Cline
+  .kiro/steering/guard-kit.md                # Kiro
+)
+GK_AGENT_DIR_FILES=(AGENTS.md CLAUDE.md GEMINI.md QWEN.md)
+
+# agents_put FILE REQUEST OWNER: FILE = what was there (minus any earlier
+# guard-kit block) + REQUEST between markers, then locked.
+agents_put() {
+  local f=$1 req=$2 owner=$3 tmp; tmp=$(mktemp)
+  [ -L "$f" ] && rm -f "$f"
+  unlock "$f"
+  # Earlier copies: a marked block, or (older installs) everything from the
+  # "# Standing request" heading on, which was always at the end.
+  [ -f "$f" ] && awk '/^<!-- guard-kit:begin/{skip=1;next} /^<!-- guard-kit:end/{skip=0;next}
+    !skip && /^# Standing request/{old=1} !skip && !old' "$f" \
+    | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$tmp"
+  { [ -s "$tmp" ] && echo
+    echo "<!-- guard-kit:begin (installed by guard-kit; locked) -->"
+    cat "$req"
+    echo "<!-- guard-kit:end -->"; } >> "$tmp"
+  put "$tmp" "$f" 644 "$owner"
+  rm -f "$tmp"
+}
+
+mod_agents() {
+  local req=$GK_ETC/agents-request.md src u home rel d f locked written=()
+  # The request: one given with --agents-request is kept for later re-runs.
+  if [ -n "${GK_AGENTS_REQUEST:-}" ]; then
+    [ -s "$GK_AGENTS_REQUEST" ] || { echo "--agents-request: $GK_AGENTS_REQUEST is empty or missing"; return 1; }
+    src=$GK_AGENTS_REQUEST; : | write "$GK_ETC/agents-request.custom"
+  elif [ -f "$GK_ETC/agents-request.custom" ] && [ -s "$req" ]; then
+    src=$req
+  else
+    src=$KIT/agents/standing-request.md
+  fi
+  [ "$src" = "$req" ] || put "$src" "$req"
+
+  { [ -n "${GK_USER:-}" ] && getent passwd "$GK_USER"
+    getent passwd | awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/'; } \
+  | cut -d: -f1,6 | sort -u > "$GK_STATE/agent-users"
+  while IFS=: read -r u home; do
+    [ -n "$home" ] && [ "$home" != / ] && [ -d "$home" ] || continue
+    for rel in "${GK_AGENT_FILES[@]}"; do
+      d=$(dirname "$home/$rel")
+      runuser -u "$u" -- mkdir -p "$d" 2>/dev/null || { warn "skipped $home/$rel: $u can't create its folder"; continue; }
+      # Root writes here: never through a symlink out of the home folder.
+      [[ "$(realpath -e "$d" 2>/dev/null)/" == "$(realpath -e "$home")"/* ]] \
+        || { warn "skipped $home/$rel: its folder leads outside $home"; continue; }
+      agents_put "$home/$rel" "$req" "$u"; written+=("$home/$rel")
+    done
+  done < "$GK_STATE/agent-users"
+  for rel in "${GK_AGENT_FILES[@]}"; do
+    install -d "$(dirname "/etc/skel/$rel")"; agents_put "/etc/skel/$rel" "$req" root
   done
-  config_set claude true
-  config_add_component claude
+  agents_put /etc/claude-code/CLAUDE.md "$req" root; written+=(/etc/claude-code/CLAUDE.md)
+
+  for d in "$GK_OPT" "$GK_ETC" /opt/nsfw-guard /opt/tor-guard /opt/dns-guard /opt/extension-guard /etc/dns-guard; do
+    [ -d "$d" ] || continue
+    locked=0; lsattr -d "$d" 2>/dev/null | cut -d' ' -f1 | grep -q i && locked=1
+    chattr -i "$d" 2>/dev/null || true
+    for f in "${GK_AGENT_DIR_FILES[@]}"; do agents_put "$d/$f" "$req" root; written+=("$d/$f"); done
+    [ $locked = 1 ] && chattr +i "$d" 2>/dev/null || true
+  done
+
+  config_set agent_files "$(printf '%s\n' "${written[@]}" | python3 -Ic 'import json,sys;print(json.dumps([l for l in sys.stdin.read().split("\n") if l]))')"
+  config_add_component agents
+  say "  standing request in ${#written[@]} files ($(wc -l < "$GK_STATE/agent-users") account(s), system, kit folders)"
 }
 
 # --- the installed copy the self-check compares against ------------------------

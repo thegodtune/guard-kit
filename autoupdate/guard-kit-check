@@ -126,6 +126,12 @@ def checks(cfg):
         check("hosts blocklist present", names and have >= 0.95 * len(names), f"{have}/{len(names)}")
     if "claude" in comps:
         check("Claude standing request", b"# Standing request" in (read("/etc/claude-code/CLAUDE.md") or b""))
+    if "agents" in comps:
+        req = read(os.path.join(ETC, "agents-request.md"))
+        files = cfg.get("agent_files", [])
+        bad = [f for f in files if not req or req not in (read(f) or b"")]
+        check(f"AI agents' standing request ({len(files)} files)", files and not bad,
+              ", ".join(bad[:5]) + (f" and {len(bad) - 5} more" if len(bad) > 5 else ""))
 
     # Browsers: still where the installer found them, policies still in force.
     for exe in browsers.get("managed", []):

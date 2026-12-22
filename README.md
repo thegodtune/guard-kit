@@ -24,7 +24,7 @@ Options (pass them to `get.sh` or `install.sh`):
 
 | Option | |
 |---|---|
-| `--with-claude` | Also install a standing request for [Claude Code](https://claude.com/claude-code), so it declines to help remove or get around the blocks (`claude/standing-request.md`). |
+| `--agents-request FILE` | Your own wording for the standing request AI agents get (default: [`agents/standing-request.md`](agents/standing-request.md)). Kept for later re-runs. |
 | `--extension-guard-password PW` | ExtensionGuard's uninstall password. Otherwise you're asked for one; with `--yes` and no terminal it gets a random one nobody knows. Giving it to someone you trust makes it a real lock. |
 | `--yes` | Don't ask for confirmation. |
 | `--user NAME` | Who gets the desktop notifications (default: the account that ran `sudo`). |
@@ -67,6 +67,7 @@ you pass `--force`.
 | apt pin | Brave, Chrome, Edge, Vivaldi, Opera, LibreWolf, Tor and similar can't be installed with apt. |
 | nsfw-guard | Checks every video on the machine with an offline classifier; explicit ones are blocked and deleted. |
 | Docker | Containers use Cloudflare Families. |
+| AI agents | A locked standing request, asking any AI assistant to decline helping weaken or get around these blocks, wherever common coding agents read their global instructions: Claude Code, Codex CLI, Gemini CLI, Qwen Code, GitHub Copilot CLI, opencode, Amp, Goose, Windsurf, Cline and Kiro. It goes to every login account and `/etc/skel`, and `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `QWEN.md` copies go in the kit's own folders. Anything else in those files is kept. |
 | guard-kit-check | After every `apt` run and daily, checks that every block still works and hasn't been changed, and notifies you if not. |
 
 ## How it adapts
@@ -110,6 +111,9 @@ tools/test.sh 13 offline           # install in a throwaway container
 
 - Other devices (phones, tablets) need their own setup.
 - Anyone with root on the machine can, with effort, undo all of this.
+- The AI agents' standing request is a request, not a lock: it works with agents
+  that read their instruction files, not with chat assistants in a browser or an
+  agent run with its instructions turned off.
 
 ## License
 
