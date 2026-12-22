@@ -311,6 +311,8 @@ def check(key, path):
             dispose(fd, path, verdict)
             with lock:
                 save_cache()
+        elif verdict.get("error"):
+            log(f"unchecked (checked again on restart): {verdict['path']} {verdict}")
         else:
             log(f"clean: {verdict['path']} {verdict}")
     finally:

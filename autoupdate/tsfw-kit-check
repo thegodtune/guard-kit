@@ -103,6 +103,18 @@ def checks(cfg):
         service("nsfw-guard")
         missing = [t for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
         check("ffmpeg and ffprobe (nsfw-guard reads videos with them)", not missing, ", ".join(missing))
+        if not missing:
+            # A build without these (Fedora's ffmpeg-free has no HEVC) leaves
+            # most phone and downloaded videos unchecked.
+            _, dec = run(["ffmpeg", "-hide_banner", "-decoders"])
+            names = {l.split()[1] for l in dec.splitlines() if len(l.split()) > 1 and l.startswith(" V")}
+            lacks = [c for c in ("h264", "hevc") if c not in names]
+            check("ffmpeg decodes H.264 and HEVC", not lacks, "missing: " + ", ".join(lacks))
+        # Videos nsfw-guard couldn't read a single frame of: not clean, unchecked.
+        unread = sorted(v.get("path", "?") for v in load("/var/lib/nsfw-guard/verdicts.json", {}).values()
+                        if v.get("stage") == "decode" and os.path.exists(v.get("path", "")))
+        check("nsfw-guard could read every video", not unread,
+              f"{len(unread)} unchecked: " + ", ".join(unread[:3]))
     if "tor-guard" in comps:
         service("tor-guard")
         check("nftables tor_guard", "inet tor_guard" in tables)
