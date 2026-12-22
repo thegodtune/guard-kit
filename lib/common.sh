@@ -107,7 +107,8 @@ PY
 }
 
 # The social-media choices: "## Name" groups in dns-guard's social-block.txt.
-GK_SOCIAL_LIST="$KIT/components/dns-guard/social-block.txt"
+# (a layer on top may load this file from /opt/tsfw-kit without setting KIT)
+GK_SOCIAL_LIST="${KIT:-$GK_OPT}/components/dns-guard/social-block.txt"
 social_groups() { sed -n 's/^## //p' "$GK_SOCIAL_LIST"; }
 # social_domains GROUP...: the names each group blocks.
 social_domains() {

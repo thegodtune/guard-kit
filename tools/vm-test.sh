@@ -213,6 +213,9 @@ browser_checks() {
 
 say "AI agents (after install)"
 agent_checks
+# A layer on top loads the installed helpers under set -u, without KIT.
+ssh_ "bash -c 'set -uo pipefail; . /opt/tsfw-kit/lib/common.sh && social_groups | grep -qx Reddit'" \
+  && pass "installed helpers load without KIT (for layers on top)" || fail "installed helpers need KIT"
 [ "$sc" = upgrade ] && { say "upgrade (after install)"; upgrade_checks "after install"; }
 
 [ "$sc" != offline ] && { say "social media (after install)"; social_checks "after install"; }
