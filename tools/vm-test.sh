@@ -109,8 +109,9 @@ printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-man
 systemctl restart NetworkManager; sleep 5' ;;
   resolved|upgrade) prep='systemctl enable --now systemd-resolved
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf' ;;
-  # A desktop's setup: NetworkManager hands DNS (a VPN's too) to systemd-resolved.
-  company-vpn) prep='if [ -d /etc/netplan ] && grep -q "^ID=ubuntu" /etc/os-release; then printf "network:\n  version: 2\n  renderer: NetworkManager\n" > /etc/netplan/99-desktop.yaml; chmod 600 /etc/netplan/99-desktop.yaml; netplan apply; sleep 5; fi
+  # A desktop's setup: NetworkManager runs the network (cloud images hand it to
+  # networkd through netplan) and hands DNS, a VPN's too, to systemd-resolved.
+  company-vpn) prep='if [ -d /etc/netplan ]; then printf "network:\n  version: 2\n  renderer: NetworkManager\n" > /etc/netplan/99-desktop.yaml; chmod 600 /etc/netplan/99-desktop.yaml; netplan apply; sleep 5; fi
 printf "[main]\ndns=systemd-resolved\n" > /etc/NetworkManager/conf.d/10-dns.conf
 printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-manage.conf
 systemctl enable --now systemd-resolved
