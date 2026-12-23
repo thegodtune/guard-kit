@@ -3,7 +3,7 @@
 # install, Chromium obeying the policies, a reboot, and a re-install.
 #
 #   tools/vm-test.sh OS SCENARIO
-#   OS: 12|13|14 (Debian), ubuntu-22.04|ubuntu-24.04|ubuntu-26.04, fedora-44|fedora-45
+#   OS: 12|13|14 (Debian), ubuntu-22.04|ubuntu-24.04|ubuntu-26.04, fedora-44|fedora-45, arch
 #   SCENARIO:
 #     offline         plain DNS; the VM has no internet during the install, so
 #                     everything comes from the bundle (tools/build-bundle.sh)
@@ -32,9 +32,12 @@ case $v in
   fedora-*) d=https://dl.fedoraproject.org/pub/fedora/linux/releases/${v#fedora-}/Cloud/x86_64/images
             # The listing from the master server, the image from a mirror (the master is slow).
             img=${d/dl.fedoraproject.org/download.fedoraproject.org}/$(curl -fsSL --retry 3 "$d/" | grep -oE 'Fedora-Cloud-Base-Generic-[^"]*x86_64\.qcow2' | sort -V | tail -1) ;;
+  # Arch's cloud image is rebuilt every few days; the test brings it up to date.
+  arch) img=https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2 ;;
   *) echo "unknown OS $v"; exit 64 ;;
 esac
 case $v in
+  arch) distro="Arch Linux"; bid="archrolling" ;;
   ubuntu-*) distro="Ubuntu ${v#ubuntu-}"; bid="ubuntu${v#ubuntu-}" ;;
   fedora-*) distro="Fedora ${v#fedora-}"; bid="fedora${v#fedora-}" ;;
   *) distro="Debian $v"; bid="debian$v" ;;
@@ -43,6 +46,7 @@ esac
 case $v in
   ubuntu-*) CHROME=/snap/bin/chromium; FX=/snap/bin/firefox ;;
   fedora-*) CHROME=chromium-browser; FX=firefox ;;
+  arch) CHROME=chromium; FX=firefox ;;
   *) CHROME=chromium; FX=firefox-esr ;;
 esac
 W="$KIT/vm-work/$v-$sc"; LOGS="$KIT/vm-logs/$v-$sc"; mkdir -p "$W" "$LOGS" "$KIT/vm-work/images"
@@ -85,22 +89,25 @@ rm -f "$W/key" "$W/key.pub"; ssh-keygen -q -t ed25519 -N "" -f "$W/key"
 case $v in
   ubuntu-*) pkgs="snapd"; snaps="snap wait system seed.loaded; snap install firefox; snap install chromium" ;;
   fedora-*) pkgs="chromium firefox"; snaps=":" ;;
+  arch) pkgs="sudo chromium firefox"; snaps=":" ;;
   *) pkgs="chromium firefox-esr"; snaps=":" ;;
 esac
 # For the desktop checks: a virtual screen, and Firefox from mozilla.org in the
 # home folder - a browser the kit doesn't manage, which tor-guard must stop.
 case $v in
   fedora-*) desktop='dnf -y -q install xorg-x11-server-Xvfb gtk3 alsa-lib dbus-glib libX11-xcb xz >/dev/null' ;;
+  arch) desktop=':' ;;   # in the packages below
   *) desktop='apt-get install -y -qq xvfb libgtk-3-0t64 libasound2t64 libdbus-glib-1-2 libx11-xcb1 >/dev/null 2>&1 || apt-get install -y -qq xvfb libgtk-3-0 libasound2 libdbus-glib-1-2 libx11-xcb1 >/dev/null' ;;
 esac
 desktop="$desktop
-mkdir -p /home/tester/apps && curl -fsSL \"https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US\" -o /tmp/ff.tar.xz && tar -xf /tmp/ff.tar.xz -C /home/tester/apps && chown -R tester: /home/tester/apps"
+mkdir -p /home/tester/apps && curl -fsSL --retry 5 --retry-all-errors \"https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US\" -o /tmp/ff.tar.xz && tar -xf /tmp/ff.tar.xz -C /home/tester/apps && chown -R tester: /home/tester/apps"
 
 case $sc in
-  networkmanager) case $v in fedora-*) pkgs="$pkgs NetworkManager" ;; *) pkgs="$pkgs network-manager" ;; esac ;;
-  resolved|upgrade) pkgs="$pkgs systemd-resolved" ;;
+  networkmanager) case $v in fedora-*) pkgs="$pkgs NetworkManager" ;; arch) pkgs="$pkgs networkmanager" ;; *) pkgs="$pkgs network-manager" ;; esac ;;
+  resolved|upgrade) [ "$v" = arch ] || pkgs="$pkgs systemd-resolved" ;;   # part of systemd on Arch
   # The company's laptop image: NetworkManager with its OpenVPN plugin.
   company-vpn) case $v in fedora-*) pkgs="$pkgs NetworkManager NetworkManager-openvpn systemd-resolved" ;;
+                          arch) pkgs="$pkgs networkmanager networkmanager-openvpn" ;;
                           *) pkgs="$pkgs network-manager network-manager-openvpn systemd-resolved" ;; esac ;;
 esac
 case $sc in
@@ -124,6 +131,23 @@ esac
 case $v-$sc in fedora-*-networkmanager) prep="systemctl disable --now systemd-resolved
 [ -L /etc/resolv.conf ] && rm -f /etc/resolv.conf
 $prep" ;; esac
+# Arch's cloud image runs systemd-networkd (and resolved); NetworkManager,
+# when installed, isn't enabled until someone does it, as on a real install.
+case $v-$sc in
+  arch-networkmanager) prep="systemctl disable --now systemd-networkd.socket systemd-networkd systemd-resolved
+[ -L /etc/resolv.conf ] && rm -f /etc/resolv.conf
+systemctl enable NetworkManager
+$prep" ;;
+  arch-company-vpn) prep="systemctl disable --now systemd-networkd.socket systemd-networkd
+systemctl enable NetworkManager
+$prep" ;;
+esac
+# Arch: no partial upgrades, so cloud-init doesn't install packages; the
+# whole image is brought up to date with them, after a fresh keyring.
+if [ "$v" = arch ]; then
+  snaps="pacman -Sy --noconfirm --needed archlinux-keyring >/dev/null && pacman -Su --noconfirm --needed $pkgs xorg-server-xvfb gtk3 alsa-lib dbus-glib xz >/dev/null"
+  pkgs=""
+fi
 {
   echo "#cloud-config"
   echo "users:"
@@ -131,8 +155,7 @@ $prep" ;; esac
   echo "    sudo: ALL=(ALL) NOPASSWD:ALL"
   echo "    shell: /bin/bash"
   echo "    ssh_authorized_keys: [$(cat "$W/key.pub")]"
-  echo "package_update: true"
-  echo "packages: [$(echo $pkgs | sed 's/ /, /g')]"
+  [ -n "$pkgs" ] && { echo "package_update: true"; echo "packages: [$(echo $pkgs | sed 's/ /, /g')]"; }
   echo "write_files:"
   echo "  - path: /root/prepare.sh"
   echo "    permissions: '0755'"
@@ -182,6 +205,7 @@ refused() {
 }
 # company_checks PHASE: with the VPN up, through a full tunnel.
 company_checks() {
+  ssh_ 'uname -r; systemctl is-active egress-guard tsfw-company-vpn.timer; sudo nft list chain inet egress_guard out; sudo nft list set inet egress_guard company_vpn4; sudo nft list tables' > "$LOGS/nft-$1.txt" 2>&1 || true
   vpn_up corp-tcp && fail "VPN: the named host over TCP (not named) connected ($1)" || pass "VPN: the named host over TCP is blocked ($1)"
   vpn_up rogue-udp && fail "VPN: a server nobody named connected ($1)" || pass "VPN: a server nobody named is blocked ($1)"
   if ! ssh_ "sudo nmcli --wait 60 connection up corp-udp" >> "$LOGS/vpn-corp-udp.txt" 2>&1; then
@@ -195,7 +219,8 @@ company_checks() {
   a=$(ssh_ 'getent ahostsv4 example.com | head -1 | cut -d" " -f1' || true)
   [ -n "$a" ] && [ "$a" != 203.0.113.7 ] && pass "DNS: other names don't go to the company's DNS ($1)" || fail "DNS: example.com gave '$a' ($1)"
   a=$(ssh_ 'getent ahostsv4 pornhub.com | head -1 | cut -d" " -f1' || true)
-  [ "$a" = 0.0.0.0 ] && pass "DNS: adult sites still blocked through the tunnel ($1)" || fail "DNS: pornhub.com gave '$a' through the tunnel ($1)"
+  # (0.0.0.0 from dns-guard; no address at all where systemd-resolved drops that answer)
+  { [ "$a" = 0.0.0.0 ] || [ -z "$a" ]; } && pass "DNS: adult sites still blocked through the tunnel ($1)" || fail "DNS: pornhub.com gave '$a' through the tunnel ($1)"
   ssh_ 'dig +time=3 +tries=1 blockaway.net A | grep -q "status: NXDOMAIN"' && pass "DNS: proxy sites still blocked through the tunnel ($1)" || fail "DNS: proxy site resolves through the tunnel ($1)"
   ssh_ '! resolvectl dns 2>/dev/null | grep -q 10.8.0.1 && ! grep -q 10.8.0.1 /etc/resolv.conf' \
     && pass "DNS: the VPN's pushed DNS is ignored ($1)" || fail "DNS: the VPN's pushed DNS is in use: $(ssh_ 'resolvectl dns' | tr '\n' ' ' | cut -c1-150) ($1)"
@@ -225,6 +250,12 @@ fi
 say "boot ($sc)"
 boot
 for i in $(seq 1 120); do ssh_ test -f /var/lib/cloud/ready-for-test && break; sleep 5; done
+# Preparing it updated the kernel (Arch): restart into it, as a person would.
+if ! ssh_ '[ -d /usr/lib/modules/$(uname -r) ]'; then
+  say "restart into the updated kernel"
+  ssh_ 'sudo systemctl reboot' || true
+  sleep 15; wait_ssh
+fi
 [ "$sc" = company-vpn ] && ssh_ 'nmcli general; nmcli device' > "$LOGS/nm-devices.txt" 2>&1 || true
 ssh_ 'cat /etc/os-release | grep PRETTY; python3 -V; readlink -f /etc/resolv.conf; systemctl is-active NetworkManager systemd-resolved 2>/dev/null | tr "\n" " "' | tee "$LOGS/vm-info.txt"
 
@@ -329,6 +360,23 @@ upgrade_checks() {
 
 # Ubuntu: the snap Firefox and Chromium are managed - kept, able to read their
 # policies, and allowed to run by tor-guard; a sideloaded or other browser snap is not.
+# Arch: pacman refuses Tor and unfiltered browsers (the apt pin's counterpart),
+# also with its hook folder swapped; Tor that gets in anyway, around a hook
+# shadowed by an empty one of the same name, is removed by tor-guard.
+pacman_checks() {
+  [ "$v" = arch ] || return 0
+  ssh_ 'out=$(sudo pacman -S --noconfirm tor 2>&1); ! pacman -Q tor >/dev/null 2>&1 && grep -q "tsfw-kit blocks" <<<"$out"' \
+    && pass "pacman: Tor refused" || fail "pacman: Tor installed"
+  ssh_ 'sudo pacman -S --noconfirm qutebrowser >/dev/null 2>&1; ! pacman -Q qutebrowser >/dev/null 2>&1' \
+    && pass "pacman: an unfiltered browser refused" || fail "pacman: an unfiltered browser installed"
+  ssh_ 'mkdir -p /tmp/nohooks; sudo pacman -S --noconfirm --hookdir /tmp/nohooks torbrowser-launcher >/dev/null 2>&1; ! pacman -Q torbrowser-launcher >/dev/null 2>&1' \
+    && pass "pacman: refused with another hook folder too" || fail "pacman: --hookdir got around the block"
+  ssh_ 'mkdir -p /tmp/shadow && printf "[Trigger]\nOperation = Install\nType = Package\nTarget = nothing-at-all\n[Action]\nWhen = PreTransaction\nExec = /bin/true\n" > /tmp/shadow/00-tsfw-kit-block.hook
+        sudo pacman -S --noconfirm --hookdir /tmp/shadow tor >/dev/null 2>&1; pacman -Q tor >/dev/null 2>&1 && echo "(Tor got in around the hook)"' || true
+  ssh_ 'for i in $(seq 1 24); do pacman -Q tor >/dev/null 2>&1 || exit 0; sleep 5; done; exit 1' \
+    && pass "pacman: tor-guard removed Tor installed around the hook" || fail "pacman: Tor still installed"
+}
+
 snap_checks() {
   case $v in ubuntu-*) ;; *) return 0 ;; esac
   ssh_ 'snap list firefox chromium >/dev/null' && pass "snaps: Firefox and Chromium still installed ($1)" || fail "snaps: a managed snap was removed ($1)"
@@ -376,6 +424,9 @@ desktop_checks() {
   ssh_ 'pgrep -u tester -f "chromium|chrome" >/dev/null' && pass "desktop: Chromium window stays open" || fail "desktop: Chromium window was closed"
   ssh_ 'pgrep -u tester -f firefox >/dev/null' && pass "desktop: Firefox window stays open" || fail "desktop: Firefox window was closed"
   ssh_ 'pkill -u tester -f "chromium|chrome|firefox"; sleep 3' || true
+  # (Downloaded while the VM was prepared; again now if that failed.)
+  ssh_ '[ -x ~/apps/firefox/firefox ] || { mkdir -p ~/apps && curl -fsSL --retry 5 --retry-all-errors "https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US" -o /tmp/ff.tar.xz && tar -xf /tmp/ff.tar.xz -C ~/apps; }' \
+    || echo "  (test setup: Firefox from mozilla.org couldn't be downloaded)"
   ssh_ '[ -x ~/apps/firefox/firefox ] && { DISPLAY=:99 setsid nohup ~/apps/firefox/firefox --no-remote about:blank >/dev/null 2>&1 < /dev/null & sleep 30; }' || true
   ssh_ 'pgrep -u tester -af "apps/firefo[x]"; ls -la ~/apps 2>&1; sudo journalctl -u tor-guard --no-pager | grep "apps/firefox"' > "$LOGS/desktop-unmanaged.txt" 2>&1 || true
   ssh_ 'sudo journalctl -u tor-guard --no-pager | grep -qE "blocked pid [0-9]+ /home/tester/apps/firefox/firefox(-bin)?: unmanaged browser"' \
@@ -452,6 +503,7 @@ ssh_ "bash -c 'set -uo pipefail; . /opt/tsfw-kit/lib/common.sh && social_groups 
 
 
 snap_checks "after install"
+pacman_checks
 
 say "browser (after install)"
 if [ "$sc" = offline ]; then browser_checks offline; else browser_checks online; fi

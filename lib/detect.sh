@@ -9,6 +9,8 @@ detect_os() {
   GK_OS_ID=${ID:-unknown}
   GK_OS_CODENAME=${VERSION_CODENAME:-}
   GK_OS_VERSION=${VERSION_ID:-}
+  # Arch is a rolling release: no version, only "rolling".
+  [ -z "$GK_OS_VERSION" ] && [ "$GK_OS_ID" = arch ] && GK_OS_VERSION=rolling
   # Debian testing has no VERSION_ID; derive it from the codename.
   if [ -z "$GK_OS_VERSION" ]; then
     case "$GK_OS_CODENAME" in
@@ -63,7 +65,7 @@ def elf(p):
         return False
 
 def package_files(pkg):
-    for cmd in (["dpkg", "-L", pkg], ["rpm", "-ql", pkg]):
+    for cmd in (["dpkg", "-L", pkg], ["rpm", "-ql", pkg], ["pacman", "-Qlq", pkg]):
         try:
             out = subprocess.run(cmd, capture_output=True, text=True).stdout
         except OSError:
@@ -79,7 +81,7 @@ for name, pkgs, exes, fallbacks in [
       "/usr/lib64/chromium-browser/chromium-browser"]),
     ("firefox", ["firefox-esr", "firefox"], {"firefox-esr", "firefox", "firefox-bin"},
      ["/usr/lib/firefox-esr/firefox-esr", "/usr/lib/firefox/firefox", "/usr/lib64/firefox/firefox"]),
-    ("epiphany", ["epiphany-browser"], {"epiphany"}, ["/usr/bin/epiphany"]),
+    ("epiphany", ["epiphany-browser", "epiphany"], {"epiphany"}, ["/usr/bin/epiphany"]),
 ]:
     paths = [p for pkg in pkgs for p in package_files(pkg)
              if os.path.basename(p) in exes and elf(p)]

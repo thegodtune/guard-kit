@@ -75,7 +75,7 @@ export GK_USER GK_HOME
 detect_os
 load_os_layer
 if ! os_supported; then
-  echo "This kit is tested on Debian 12, 13 and 14, Ubuntu 22.04, 24.04 and 26.04, and Fedora 44 and 45; this is ${GK_OS_ID} ${GK_OS_VERSION}."
+  echo "This kit is tested on Debian 12, 13 and 14, Ubuntu 22.04, 24.04 and 26.04, Fedora 44 and 45, and Arch Linux; this is ${GK_OS_ID} ${GK_OS_VERSION}."
   [ $FORCE = 1 ] || { echo "Nothing was changed. Use --force to try anyway."; exit 1; }
 fi
 

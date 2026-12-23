@@ -1,0 +1,54 @@
+# tsfw-kit: pacman never installs unfiltered browsers or Tor (the apt pin's
+# counterpart), from the repositories, the AUR or a file (pacman -U).
+# tor-guard removes any that get in another way.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = tor
+Target = tor-*
+Target = torbrowser*
+Target = tor-browser*
+Target = torsocks*
+Target = obfs4proxy*
+Target = lyrebird*
+Target = snowflake*
+Target = webtunnel*
+Target = onionshare*
+Target = onioncircuits*
+Target = nyx
+Target = arti
+Target = arti-*
+Target = oniux*
+Target = python-torpy*
+Target = mullvad-browser*
+Target = tails*
+Target = whonix*
+Target = vivaldi*
+Target = brave
+Target = brave-*
+Target = opera
+Target = opera-*
+Target = yandex-browser*
+Target = google-chrome*
+Target = microsoft-edge*
+Target = librewolf*
+Target = falkon*
+Target = qutebrowser*
+Target = midori*
+Target = konqueror*
+Target = netsurf*
+Target = dillo*
+Target = surf
+Target = surf-*
+Target = ungoogled-chromium*
+Target = thorium*
+Target = floorp*
+Target = waterfox*
+
+[Action]
+Description = tsfw-kit: refusing Tor and unfiltered browsers
+When = PreTransaction
+Exec = /bin/sh -c 'echo "tsfw-kit blocks these packages:" $(cat); exit 1'
+NeedsTargets
+AbortOnFail

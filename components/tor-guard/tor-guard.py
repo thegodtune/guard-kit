@@ -16,9 +16,9 @@ Runs as root. Four layers, so no install method gets through:
      Whonix image are killed too.
   2. Files: Tor Browser bundles/tarballs and Tails/Whonix images are swept
      from home, temp and install directories.
-  3. Packages: Tor .debs (dpkg -i bypasses the apt pin) and .rpms (rpm -i
-     bypasses dnf's exclude list), Tor Flatpaks (system or per-user) and Tor
-     snaps are removed.
+  3. Packages: Tor .debs (dpkg -i bypasses the apt pin), .rpms (rpm -i
+     bypasses dnf's exclude list) and Arch packages (pacman --hookdir bypasses
+     the hook), Tor Flatpaks (system or per-user) and Tor snaps are removed.
   4. Network: an nftables table drops traffic, from the host and anything it
      forwards (Docker, VMs), to every public Tor relay and to the servers of
      the Tor/Tails/Whonix download sites, so no browser or downloader (curl,
@@ -28,6 +28,7 @@ Runs as root. Four layers, so no install method gets through:
 Every action is logged (journalctl -u tor-guard).
 """
 
+import fnmatch
 import json
 import os
 import re
@@ -136,6 +137,17 @@ DEB_PACKAGES = (
 
 # The same on rpm systems (Fedora's names where they differ).
 RPM_PACKAGES = DEB_PACKAGES + ("obfs4", "snowflake", "netsurf")
+
+# On pacman systems (Arch), as patterns: AUR packages add -bin or -git. The
+# same list as system/pacman-block.hook, which stops pacman installing them.
+PACMAN_PATTERNS = (
+    "tor", "tor-*", "torbrowser*", "tor-browser*", "torsocks*", "obfs4proxy*", "lyrebird*",
+    "snowflake*", "webtunnel*", "onionshare*", "onioncircuits*", "nyx", "arti", "arti-*",
+    "oniux*", "python-torpy*", "mullvad-browser*", "tails*", "whonix*", "vivaldi*", "brave",
+    "brave-*", "opera", "opera-*", "yandex-browser*", "google-chrome*", "microsoft-edge*",
+    "librewolf*", "falkon*", "qutebrowser*", "midori*", "konqueror*", "netsurf*", "dillo*",
+    "surf", "surf-*", "ungoogled-chromium*", "thorium*", "floorp*", "waterfox*",
+)
 
 SWEEP_ROOTS = ("/home", "/root", "/tmp", "/var/tmp", "/opt", "/usr/local", "/srv",
                "/media", "/mnt", "/run/media")
@@ -474,6 +486,14 @@ def remove_packages():
         if bad:
             log(f"removing packages: {bad}")
             run(["rpm", "-e", "--nodeps"] + bad)
+    elif shutil.which("pacman"):
+        # Packages installed with the hook bypassed (pacman --hookdir).
+        q = run(["pacman", "-Qq"])
+        bad = sorted(p for p in (q.stdout.split() if q else [])
+                     if any(fnmatch.fnmatchcase(p, pat) for pat in PACMAN_PATTERNS))
+        if bad:
+            log(f"removing packages: {bad}")
+            run(["pacman", "-Rdd", "--noconfirm"] + bad)
     # Flatpaks, system-wide and per user.
     for app in _ls("/var/lib/flatpak/app"):
         if FLATPAK_RE.search(app) or BROWSER_FLATPAK_RE.match(app):

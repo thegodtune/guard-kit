@@ -9,6 +9,11 @@ mod_packages() {
   # A browser the policies manage, if the machine has none at all.
   os_ensure_browser
   have python3 || { warn "python3 missing: most guards cannot run"; return 1; }
+  # A kernel updated without a restart (Arch removes the running kernel's
+  # modules): nftables can't load until the machine restarts.
+  [ -d "/usr/lib/modules/$(uname -r)" ] || [ -d "/lib/modules/$(uname -r)" ] \
+    || warn "the kernel was updated and the machine hasn't restarted: the network blocks (nftables) start after a restart. Restart, then run the installer again."
+  return 0
 }
 
 # --- facts --------------------------------------------------------------------
