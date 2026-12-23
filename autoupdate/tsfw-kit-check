@@ -102,6 +102,17 @@ def checks(cfg):
         cv = load(os.path.join(ETC, "company-vpn.json"), None)
         _, chain = run(["nft", "list", "chain", "inet", "egress_guard", "out"])
         accepts = [l.strip() for l in chain.splitlines() if l.strip().endswith("accept") or " accept comment " in l]
+        # Its drops are live, not only in the file: every rule of its chain
+        # in /etc/egress-guard.nft, the VPN ports included.
+        try:
+            src = open("/etc/egress-guard.nft").read().split("chain out", 1)[1]
+            want_drops = len([l for l in src.splitlines() if l.split("#")[0].strip().endswith("drop")])
+        except (OSError, IndexError):
+            want_drops = 7
+        drops = [l.strip() for l in chain.splitlines() if l.strip().endswith("drop")]
+        vpn = [l for l in drops if "1194" in l]
+        check("egress_guard: its blocks are loaded (DNS, DoT, DoH, VPN ports)",
+              len(drops) >= want_drops and len(vpn) >= 2, f"{len(drops)} of {want_drops} drop rules live")
         if cv is None:
             left = [p for p in ("/etc/systemd/system/egress-guard.service.d/company-vpn.conf",
                                 "/etc/systemd/system/dns-guard.service.d/company-vpn.conf",
