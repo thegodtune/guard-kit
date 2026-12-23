@@ -110,7 +110,8 @@ systemctl restart NetworkManager; sleep 5' ;;
   resolved|upgrade) prep='systemctl enable --now systemd-resolved
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf' ;;
   # A desktop's setup: NetworkManager hands DNS (a VPN's too) to systemd-resolved.
-  company-vpn) prep='printf "[main]\ndns=systemd-resolved\n" > /etc/NetworkManager/conf.d/10-dns.conf
+  company-vpn) prep='if [ -d /etc/netplan ] && grep -q "^ID=ubuntu" /etc/os-release; then printf "network:\n  version: 2\n  renderer: NetworkManager\n" > /etc/netplan/99-desktop.yaml; chmod 600 /etc/netplan/99-desktop.yaml; netplan apply; sleep 5; fi
+printf "[main]\ndns=systemd-resolved\n" > /etc/NetworkManager/conf.d/10-dns.conf
 printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-manage.conf
 systemctl enable --now systemd-resolved
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
@@ -169,12 +170,12 @@ ovpn_files() {
     ssh_ "sudo nmcli connection import type openvpn file /tmp/$n.ovpn >/dev/null && sudo restorecon -R /root/.cert 2>/dev/null; true"
   done
 }
-vpn_up()   { ssh_ "sudo nmcli --wait 60 connection up $1 >/dev/null 2>&1"; local rc=$?; vpn_down "$1"; return $rc; }
+vpn_up()   { local rc=0; ssh_ "sudo nmcli --wait 60 connection up $1" >> "$LOGS/vpn-$1.txt" 2>&1 || rc=$?; vpn_down "$1"; return $rc; }
 vpn_down() { ssh_ "sudo nmcli connection down $1 >/dev/null 2>&1; true"; }
 # refused ARGS TEXT WHAT: the installer refuses ARGS, saying TEXT.
 refused() {
   local out rc
-  out=$(ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh $1" 2>&1); rc=$?
+  out=$(ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh $1" 2>&1) && rc=0 || rc=$?
   [ $rc != 0 ] && grep -q "$2" <<<"$out" && grep -q "Nothing was changed" <<<"$out" \
     && pass "refused: $3" || fail "not refused: $3 (exit $rc: $(tail -2 <<<"$out" | tr '\n' ' ' | cut -c1-150))"
 }
@@ -182,7 +183,7 @@ refused() {
 company_checks() {
   vpn_up corp-tcp && fail "VPN: the named host over TCP (not named) connected ($1)" || pass "VPN: the named host over TCP is blocked ($1)"
   vpn_up rogue-udp && fail "VPN: a server nobody named connected ($1)" || pass "VPN: a server nobody named is blocked ($1)"
-  if ! ssh_ "sudo nmcli --wait 60 connection up corp-udp >/dev/null 2>&1"; then
+  if ! ssh_ "sudo nmcli --wait 60 connection up corp-udp" >> "$LOGS/vpn-corp-udp.txt" 2>&1; then
     fail "VPN: the named server doesn't connect ($1)"; return
   fi
   pass "VPN: the named server connects ($1)"
@@ -223,6 +224,7 @@ fi
 say "boot ($sc)"
 boot
 for i in $(seq 1 120); do ssh_ test -f /var/lib/cloud/ready-for-test && break; sleep 5; done
+[ "$sc" = company-vpn ] && ssh_ 'nmcli general; nmcli device' > "$LOGS/nm-devices.txt" 2>&1 || true
 ssh_ 'cat /etc/os-release | grep PRETTY; python3 -V; readlink -f /etc/resolv.conf; systemctl is-active NetworkManager systemd-resolved 2>/dev/null | tr "\n" " "' | tee "$LOGS/vm-info.txt"
 
 say "AI agents: existing notes, and symlinks that try to lead root elsewhere"
