@@ -246,24 +246,24 @@ company_checks() {
 # Its files live in the home folder: /tmp is emptied at a reboot.
 vpn_try() { local rc=0; ssh_ "sudo DIR=/home/tester/vpn bash /home/tester/vpn/vpn-try.sh $*" || rc=$?; return $rc; }
 # connects WHAT ARGS... / blocked WHAT ARGS...: pass if it does, fail otherwise.
-connects() { local w=$1 rc=0; shift; vpn_try "$@" || rc=$?; case $rc in 0) pass "$w" ;; 1) fail "$w (blocked)" ;; *) fail "$w (test broken: $rc)" ;; esac; }
-blocked()  { local w=$1 rc=0; shift; vpn_try "$@" || rc=$?; case $rc in 1) pass "$w" ;; 0) fail "$w (connected)" ;; *) fail "$w (test broken: $rc)" ;; esac; }
+vpn_connects() { local w=$1 rc=0; shift; vpn_try "$@" || rc=$?; case $rc in 0) pass "$w" ;; 1) fail "$w (blocked)" ;; *) fail "$w (test broken: $rc)" ;; esac; }
+vpn_blocked() { local w=$1 rc=0; shift; vpn_try "$@" || rc=$?; case $rc in 1) pass "$w" ;; 0) fail "$w (connected)" ;; *) fail "$w (test broken: $rc)" ;; esac; }
 # vpn_block_checks PHASE: none of them connects.
 vpn_block_checks() {
-  blocked "VPN: OpenVPN on tcp/443 blocked ($1)" ovpn tcp "$VPNS" 443
-  blocked "VPN: OpenVPN on udp/443 blocked ($1)" ovpn udp "$VPNS" 443
-  blocked "VPN: WireGuard on udp/8443 blocked ($1)" wg "$VPNS" 8443
-  blocked "VPN: WireGuard from Tailscale's port blocked where Tailscale isn't installed ($1)" wg "$VPNS" 8443 41641
+  vpn_blocked "VPN: OpenVPN on tcp/443 blocked ($1)" ovpn tcp "$VPNS" 443
+  vpn_blocked "VPN: OpenVPN on udp/443 blocked ($1)" ovpn udp "$VPNS" 443
+  vpn_blocked "VPN: WireGuard on udp/8443 blocked ($1)" wg "$VPNS" 8443
+  vpn_blocked "VPN: WireGuard from Tailscale's port blocked where Tailscale isn't installed ($1)" wg "$VPNS" 8443 41641
 }
 # tailscale_checks: Tailscale's port is let through only while Tailscale is installed.
 tailscale_checks() {
   ssh_ 'printf "#!/bin/sh\n" | sudo tee /usr/local/sbin/tailscaled >/dev/null && sudo chmod 755 /usr/local/sbin/tailscaled && sudo systemctl restart egress-guard'
-  connects "Tailscale installed: its WireGuard port works" wg "$VPNS" 8443 41641
-  blocked "Tailscale installed: other WireGuard ports still blocked" wg "$VPNS" 8443 41642
+  vpn_connects "Tailscale installed: its WireGuard port works" wg "$VPNS" 8443 41641
+  vpn_blocked "Tailscale installed: other WireGuard ports still blocked" wg "$VPNS" 8443 41642
   ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-tailscale.txt" 2>&1 || true
   grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-tailscale.txt" && pass "self-test passes with Tailscale installed" || fail "self-test with Tailscale installed"
   ssh_ 'sudo rm -f /usr/local/sbin/tailscaled && sudo systemctl restart egress-guard'
-  blocked "Tailscale removed: its port blocked again" wg "$VPNS" 8443 41641
+  vpn_blocked "Tailscale removed: its port blocked again" wg "$VPNS" 8443 41641
 }
 # dot_checks PHASE: dns-guard asks Families over TLS; after a reboot, also a
 # network that blocks TLS: plain DNS to Families, then back to TLS.
@@ -329,9 +329,9 @@ ssh_ 'mkdir -p ~/.gemini ~/.codex && printf "my own notes\n" > ~/.gemini/GEMINI.
 say "VPNs nobody named: controls before the install"
 ssh_ 'mkdir -p ~/vpn'
 scp_ "$W/ovpn/client.inline" "$W/ovpn/wg-client.key" "$W/ovpn/wg-server.pub" "$KIT/tools/vm/vpn-try.sh" tester@127.0.0.1:vpn/
-connects "control: OpenVPN on tcp/443 connects before the install" ovpn tcp "$VPNS" 443
-connects "control: OpenVPN on udp/443 connects before the install" ovpn udp "$VPNS" 443
-connects "control: WireGuard on udp/8443 connects before the install" wg "$VPNS" 8443
+vpn_connects "control: OpenVPN on tcp/443 connects before the install" ovpn tcp "$VPNS" 443
+vpn_connects "control: OpenVPN on udp/443 connects before the install" ovpn udp "$VPNS" 443
+vpn_connects "control: WireGuard on udp/8443 connects before the install" wg "$VPNS" 8443
 
 if [ "$sc" = release ]; then
   say "install from the published release (get.sh)"

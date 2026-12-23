@@ -33,7 +33,7 @@ case $1 in
     wg set wgt private-key "$DIR/wg-client.key" ${4:+listen-port $4} \
       peer "$(cat "$DIR/wg-server.pub")" endpoint "$2:$3" allowed-ips 10.12.0.1/32 persistent-keepalive 1
     ip addr add 10.12.0.2/24 dev wgt; ip link set wgt up
-    ok=1; for _ in $(seq 1 10); do ping -c1 -W1 10.12.0.1 >/dev/null 2>&1 && { ok=0; break; }; done
+    ok=1; for _ in $(seq 1 20); do ping -c1 -W1 10.12.0.1 >/dev/null 2>&1 && { ok=0; break; }; done
     ip link del wgt; exit $ok ;;
 esac
 exit 2
