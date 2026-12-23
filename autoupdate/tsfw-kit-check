@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """tsfw-kit-check: is every block still working, and still as installed?
 
-Runs as root after every apt or dnf operation (via their hooks), daily, and at the
+Runs as root after every apt, dnf or pacman operation (via their hooks), daily, and at the
 end of the installer. Only checks the components the installer recorded as
 installed, and only asks the network questions when online. Writes
 /var/lib/tsfw-kit/report.json; if anything fails, the machine's user gets a
@@ -229,6 +229,7 @@ def checks(cfg):
         "egress-guard": [("system/egress-guard.nft", "/etc/egress-guard.nft")],
         "apt-pin": [("system/apt-pin", "/etc/apt/preferences.d/no-unfiltered-browsers")],
         "dnf-exclude": [("system/dnf-exclude.conf", "/etc/dnf/libdnf5.conf.d/90-tsfw-kit.conf")],
+        "pacman-hook": [("system/pacman-block.hook", "/usr/share/libalpm/hooks/00-tsfw-kit-block.hook")],
         "nsfw-guard": [("components/nsfw-guard/guard.py", "/opt/nsfw-guard/guard.py"),
                        ("components/nsfw-guard/classifier.py", "/opt/nsfw-guard/classifier.py")],
         "extension-guard": [("components/extension-guard/extension-ids.json", "/opt/extension-guard/extension-ids.json")],

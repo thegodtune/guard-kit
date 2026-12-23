@@ -1,0 +1,12 @@
+# tsfw-kit: after every pacman transaction, check the blocking setup still works.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = tsfw-kit: checking the blocking setup
+When = PostTransaction
+Exec = /usr/bin/systemctl --no-block start tsfw-kit-check.service
