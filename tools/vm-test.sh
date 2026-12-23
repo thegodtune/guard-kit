@@ -242,24 +242,28 @@ company_checks() {
 }
 
 # --- VPNs nobody named, and Families over TLS --------------------------------------
-vpn_try() { ssh_ "sudo DIR=/tmp/vpn bash /tmp/vpn/vpn-try.sh $*"; }
+# vpn_try ARGS: 0 connected, 1 blocked, anything else a broken test (vpn-try.sh).
+# Its files live in the home folder: /tmp is emptied at a reboot.
+vpn_try() { local rc=0; ssh_ "sudo DIR=/home/tester/vpn bash /home/tester/vpn/vpn-try.sh $*" || rc=$?; return $rc; }
+# connects WHAT ARGS... / blocked WHAT ARGS...: pass if it does, fail otherwise.
+connects() { local w=$1 rc=0; shift; vpn_try "$@" || rc=$?; case $rc in 0) pass "$w" ;; 1) fail "$w (blocked)" ;; *) fail "$w (test broken: $rc)" ;; esac; }
+blocked()  { local w=$1 rc=0; shift; vpn_try "$@" || rc=$?; case $rc in 1) pass "$w" ;; 0) fail "$w (connected)" ;; *) fail "$w (test broken: $rc)" ;; esac; }
 # vpn_block_checks PHASE: none of them connects.
 vpn_block_checks() {
-  vpn_try ovpn tcp 10.0.2.2 443 && fail "VPN: OpenVPN on tcp/443 connected ($1)" || pass "VPN: OpenVPN on tcp/443 blocked ($1)"
-  vpn_try ovpn udp 10.0.2.2 443 && fail "VPN: OpenVPN on udp/443 connected ($1)" || pass "VPN: OpenVPN on udp/443 blocked ($1)"
-  vpn_try wg 10.0.2.2 8443 && fail "VPN: WireGuard on udp/8443 connected ($1)" || pass "VPN: WireGuard on udp/8443 blocked ($1)"
-  vpn_try wg 10.0.2.2 8443 41641 && fail "VPN: WireGuard from Tailscale's port connected without Tailscale ($1)" \
-    || pass "VPN: WireGuard from Tailscale's port blocked where Tailscale isn't installed ($1)"
+  blocked "VPN: OpenVPN on tcp/443 blocked ($1)" ovpn tcp "$VPNS" 443
+  blocked "VPN: OpenVPN on udp/443 blocked ($1)" ovpn udp "$VPNS" 443
+  blocked "VPN: WireGuard on udp/8443 blocked ($1)" wg "$VPNS" 8443
+  blocked "VPN: WireGuard from Tailscale's port blocked where Tailscale isn't installed ($1)" wg "$VPNS" 8443 41641
 }
 # tailscale_checks: Tailscale's port is let through only while Tailscale is installed.
 tailscale_checks() {
   ssh_ 'printf "#!/bin/sh\n" | sudo tee /usr/local/sbin/tailscaled >/dev/null && sudo chmod 755 /usr/local/sbin/tailscaled && sudo systemctl restart egress-guard'
-  vpn_try wg 10.0.2.2 8443 41641 && pass "Tailscale installed: its WireGuard port works" || fail "Tailscale installed: its WireGuard port is blocked"
-  vpn_try wg 10.0.2.2 8443 41642 && fail "Tailscale installed: another WireGuard port connected" || pass "Tailscale installed: other WireGuard ports still blocked"
+  connects "Tailscale installed: its WireGuard port works" wg "$VPNS" 8443 41641
+  blocked "Tailscale installed: other WireGuard ports still blocked" wg "$VPNS" 8443 41642
   ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-tailscale.txt" 2>&1 || true
   grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-tailscale.txt" && pass "self-test passes with Tailscale installed" || fail "self-test with Tailscale installed"
   ssh_ 'sudo rm -f /usr/local/sbin/tailscaled && sudo systemctl restart egress-guard'
-  vpn_try wg 10.0.2.2 8443 41641 && fail "Tailscale removed: its port still connects" || pass "Tailscale removed: its port blocked again"
+  blocked "Tailscale removed: its port blocked again" wg "$VPNS" 8443 41641
 }
 # dot_checks PHASE: dns-guard asks Families over TLS; after a reboot, also a
 # network that blocks TLS: plain DNS to Families, then back to TLS.
@@ -270,15 +274,20 @@ dot_checks() {
     && pass "DoT: Families over TLS blocks adult sites ($1)" || fail "DoT: Families over TLS didn't block ($1)"
   [ "$1" = "after reboot" ] || return 0
   ssh_ 'sudo nft -f - <<NFT
-table inet test_nodot { chain out { type filter hook output priority -10; policy accept; tcp dport 853 drop; } }
-NFT'
+table inet test_nodot {
+  chain out {
+    type filter hook output priority -10; policy accept;
+    tcp dport 853 drop
+  }
+}
+NFT' || fail "test: couldn't block DoT"
   ssh_ 'for i in $(seq 1 40); do grep -q "^server=1.1.1.3" /var/lib/dns-guard/upstream.conf && exit 0; sleep 3; done; exit 1' \
     && pass "DoT blocked by the network: plain DNS to Families" || fail "DoT blocked by the network: no fallback"
   ssh_ 'getent ahostsv4 wikipedia.org >/dev/null' && pass "DoT blocked: names still resolve" || fail "DoT blocked: names don't resolve"
   ssh_ 'dig +time=3 +short @127.0.0.2 pornhub.com A | grep -qx 0.0.0.0' && pass "DoT blocked: adult sites still blocked" || fail "DoT blocked: adult site resolves"
   ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-nodot.txt" 2>&1 || true
   grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-nodot.txt" && pass "self-test passes on plain DNS" || fail "self-test on plain DNS"
-  ssh_ 'sudo nft delete table inet test_nodot'
+  ssh_ 'sudo nft delete table inet test_nodot' || true
   ssh_ 'for i in $(seq 1 40); do grep -q "^server=127.0.0.3" /var/lib/dns-guard/upstream.conf && exit 0; sleep 3; done; exit 1' \
     && pass "DoT: back to TLS once the network allows it" || fail "DoT: stuck on plain DNS"
 }
@@ -292,10 +301,13 @@ if true; then
   rm -rf "$W/ovpn"; mkdir -p "$W/ovpn"; cp "$KIT/tools/vm/openvpn-server.sh" "$W/ovpn/"
   docker rm -f "tsfw-ovpn-$PORT" >/dev/null 2>&1 || true
   docker run -d --name "tsfw-ovpn-$PORT" --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv4.ip_forward=1 \
-    -p 1194:1194/udp -p 1194:1194/tcp -p 443:443/udp -p 443:443/tcp -p 8443:8443/udp -v "$W/ovpn:/srv" debian:trixie bash /srv/openvpn-server.sh >/dev/null
+    -p 1194:1194/udp -p 1194:1194/tcp -v "$W/ovpn:/srv" debian:trixie bash /srv/openvpn-server.sh >/dev/null
   for i in $(seq 1 120); do [ -f "$W/ovpn/ready" ] && break; sleep 2; done
   [ -f "$W/ovpn/ready" ] || { docker logs "tsfw-ovpn-$PORT" | tail -20; echo "the OpenVPN server didn't start"; exit 1; }
   ROGUE=$(ip -4 -o addr show docker0 | awk '{print $4}' | cut -d/ -f1)
+  # VPNs nobody named, at the container's own address (the VM reaches it
+  # through the host): port 443 on the host itself may be taken.
+  VPNS=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "tsfw-ovpn-$PORT")
   echo "  server ready; unnamed address: $ROGUE"
 fi
 
@@ -315,11 +327,11 @@ say "AI agents: existing notes, and symlinks that try to lead root elsewhere"
 ssh_ 'mkdir -p ~/.gemini ~/.codex && printf "my own notes\n" > ~/.gemini/GEMINI.md && ln -sfn /etc/shadow ~/.codex/AGENTS.md && ln -sfn /etc ~/.kiro'
 
 say "VPNs nobody named: controls before the install"
-ssh_ 'mkdir -p /tmp/vpn'
-scp_ "$W/ovpn/client.inline" "$W/ovpn/wg-client.key" "$W/ovpn/wg-server.pub" "$KIT/tools/vm/vpn-try.sh" tester@127.0.0.1:/tmp/vpn/
-vpn_try ovpn tcp 10.0.2.2 443 && pass "control: OpenVPN on tcp/443 connects before the install" || fail "control: OpenVPN on tcp/443 doesn't connect even before the install"
-vpn_try ovpn udp 10.0.2.2 443 && pass "control: OpenVPN on udp/443 connects before the install" || fail "control: OpenVPN on udp/443 doesn't connect even before the install"
-vpn_try wg 10.0.2.2 8443 && pass "control: WireGuard on udp/8443 connects before the install" || fail "control: WireGuard doesn't connect even before the install"
+ssh_ 'mkdir -p ~/vpn'
+scp_ "$W/ovpn/client.inline" "$W/ovpn/wg-client.key" "$W/ovpn/wg-server.pub" "$KIT/tools/vm/vpn-try.sh" tester@127.0.0.1:vpn/
+connects "control: OpenVPN on tcp/443 connects before the install" ovpn tcp "$VPNS" 443
+connects "control: OpenVPN on udp/443 connects before the install" ovpn udp "$VPNS" 443
+connects "control: WireGuard on udp/8443 connects before the install" wg "$VPNS" 8443
 
 if [ "$sc" = release ]; then
   say "install from the published release (get.sh)"

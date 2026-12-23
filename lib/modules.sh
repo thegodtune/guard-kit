@@ -280,6 +280,17 @@ mod_dns_guard() {
   [ $had_unbound = 1 ] || systemctl disable --now unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
   local ca; for ca in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do [ -s "$ca" ] && break; done
   printf 'server:\n  tls-cert-bundle: "%s"\n' "$ca" > /var/lib/dns-guard/unbound-ca.conf
+  # AppArmor (Debian, Ubuntu): unbound's profile reads only /etc/unbound;
+  # let it read dns-guard's config and the CA certificates too.
+  if [ -f /etc/apparmor.d/usr.sbin.unbound ]; then
+    local aa=/etc/apparmor.d/local/usr.sbin.unbound
+    if ! grep -q 'tsfw-kit' "$aa" 2>/dev/null; then
+      printf '%s\n' "# tsfw-kit: dns-guard-tls (unbound with dns-guard's config)" \
+        "/etc/dns-guard/ r," "/etc/dns-guard/unbound.conf r," "/var/lib/dns-guard/unbound-ca.conf r," \
+        "/etc/ssl/certs/ r," "/etc/ssl/certs/** r," "/usr/share/ca-certificates/** r," >> "$aa"
+    fi
+    have apparmor_parser && { apparmor_parser -r /etc/apparmor.d/usr.sbin.unbound 2>/dev/null || warn "couldn't reload unbound's AppArmor profile"; }
+  fi
   [ -s /var/lib/dns-guard/upstream.conf ] || printf '# Cloudflare Families, plain DNS (until TLS is shown to work)\nserver=1.1.1.3\nserver=1.0.0.3\nserver=2606:4700:4700::1113\nserver=2606:4700:4700::1003\n' > /var/lib/dns-guard/upstream.conf
   systemctl daemon-reload
   python3 -I /opt/dns-guard/update.py --no-restart

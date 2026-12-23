@@ -6,6 +6,10 @@
 # DIR: where the server's client files were copied (default /tmp/vpn).
 set -u
 DIR=${DIR:-/tmp/vpn}
+# A missing client or file is a broken test (3), never "blocked" (1).
+case $1 in ovpn) need=(openvpn "$DIR/client.inline") ;; wg) need=(wg "$DIR/wg-client.key" "$DIR/wg-server.pub") ;; *) exit 2 ;; esac
+command -v "${need[0]}" >/dev/null || exit 3
+for f in "${need[@]:1}"; do [ -r "$f" ] || exit 3; done
 case $1 in
   ovpn)
     proto=$2; [ "$proto" = tcp ] && proto=tcp-client
