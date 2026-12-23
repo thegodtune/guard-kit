@@ -97,6 +97,41 @@ def checks(cfg):
     if "egress-guard" in comps:
         service("egress-guard")
         check("nftables egress_guard", "inet egress_guard" in tables)
+        # egress-guard only drops. Its one exception, the company VPN, exists
+        # only where it was given at the first install, and exactly as given.
+        cv = load(os.path.join(ETC, "company-vpn.json"), None)
+        _, chain = run(["nft", "list", "chain", "inet", "egress_guard", "out"])
+        accepts = [l.strip() for l in chain.splitlines() if l.strip().endswith("accept") or " accept comment " in l]
+        if cv is None:
+            left = [p for p in ("/etc/systemd/system/egress-guard.service.d/company-vpn.conf",
+                                "/etc/systemd/system/dns-guard.service.d/company-vpn.conf",
+                                os.path.join(ETC, "company-vpn.nft"), os.path.join(ETC, "company-dns.conf"))
+                    if os.path.exists(p)]
+            check("egress_guard: no exceptions (no VPN allowed)", not accepts and not left,
+                  ", ".join(left) or (accepts[0] if accepts else ""))
+        else:
+            want = 2 + len(cv.get("dns", []))
+            check("egress_guard: only the company VPN allowance given at install",
+                  len(accepts) == want and all("tsfw-kit company VPN" in a for a in accepts), f"{len(accepts)} accept rules")
+            named = {(s["proto"], int(s["port"])) for s in cv.get("servers", [])}
+            bad = []
+            for fam in ("4", "6"):
+                _, js = run(["nft", "-j", "list", "set", "inet", "egress_guard", f"company_vpn{fam}"])
+                try:
+                    items = next(x["set"] for x in json.loads(js)["nftables"] if "set" in x).get("elem", [])
+                except Exception:
+                    items = []
+                for e in items:
+                    e = e.get("elem", {}).get("val", e) if isinstance(e, dict) else e
+                    c = e.get("concat", []) if isinstance(e, dict) else []
+                    if len(c) != 3 or (c[1], int(c[2])) not in named:
+                        bad.append(str(c or e))
+            check("company VPN: only the named servers' ports", not bad, ", ".join(bad[:3]))
+            if cv.get("domains"):
+                conf = (read(os.path.join(ETC, "company-dns.conf")) or b"").decode()
+                have = [l for l in conf.splitlines() if l and not l.startswith("#")]
+                want_conf = ["conf-file=/etc/dns-guard/dnsmasq.conf"] + [f"server=/{d}/{s}" for d in cv["domains"] for s in cv["dns"]]
+                check("company DNS asked only for the named domains", have == want_conf)
     if "extension-guard" in comps:
         service("ExtensionGuard")
     if "nsfw-guard" in comps:

@@ -35,6 +35,11 @@ jobs:
           - {os: fedora-44, scenario: resolved}
           - {os: fedora-45, scenario: networkmanager}
           - {os: fedora-45, scenario: resolved}
+          # A company laptop given --company-vpn at the first install, against a
+          # real OpenVPN server on the runner, with every way around it tried.
+          - {os: "13", scenario: company-vpn}
+          - {os: ubuntu-24.04, scenario: company-vpn}
+          - {os: fedora-45, scenario: company-vpn}
     name: ${{ matrix.os }} / ${{ matrix.scenario }}
     steps:
       - uses: actions/checkout@v4
