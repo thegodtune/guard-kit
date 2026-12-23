@@ -37,6 +37,9 @@ Options (pass them to `get.sh` or `install.sh`):
 | `--extension-guard-password PW` | ExtensionGuard's uninstall password. Otherwise you're asked for one; with `--yes` and no terminal it gets a random one nobody knows. Giving it to someone you trust makes it a real lock. |
 | `--yes` | Don't ask for confirmation. |
 | `--user NAME` | Who gets the desktop notifications (default: the account that ran `sudo`). |
+| `--company-vpn HOST:PORT/PROTO,...` | Company-issued machines only, and only at the first install: allow OpenVPN to these servers. See [Company-issued machines](#company-issued-machines-vpn). |
+| `--company-dns IP,...` `--company-domains DOMAIN,...` | With `--company-vpn`: the company's DNS server, reached through the VPN, answers these internal domains (and only these). |
+| `--remove-company-vpn` | Take a company VPN allowance away again. |
 
 ### Offline
 
@@ -89,7 +92,8 @@ exactly as you would, and then:
   notes, and safe against symlink tricks.
 - **Social media** blocked exactly as chosen.
 - Then a **reboot**, everything again, and a **re-install** on the protected
-  machine. Also: a fully **offline** install from the bundle, an **upgrade** from
+  machine. Also: a fully **offline** install from the bundle, a **company
+  laptop** with `--company-vpn` against a real OpenVPN server, an **upgrade** from
   guard-kit 1.1.0, and, for each release, a fresh VM installing it with the
   one-line `get.sh`.
 
@@ -106,7 +110,7 @@ if something behaves differently on your machine, please open an issue.
 | Browser policies | Chromium, Firefox (ESR on Debian) and Zen: BlockNSFW and Sieve force-installed, no private or guest windows, no VPN/proxy extensions, Tor/Tails sites blocked, the browser's own encrypted DNS locked off so it uses dns-guard. |
 | ExtensionGuard | Keeps those extensions installed and un-removable, and re-applies the policy if it's tampered with. |
 | dns-guard (`127.0.0.2`) | The DNS for every app: Cloudflare Families (blocks adult sites, forces Google/Bing SafeSearch) plus ~124,000 web proxies, VPN services, cloud browsers and encrypted-DNS services, subdomains included ([UT1](https://dsi.ut-capitole.fr/blacklists/) and [HaGeZi](https://github.com/hagezi/dns-blocklists) lists). Lists refresh daily. |
-| egress-guard | DNS can only leave the machine to the filtered servers; DNS-over-TLS and common VPN ports are blocked. Containers and VMs can't use other DNS either. |
+| egress-guard | DNS can only leave the machine to the filtered servers; DNS-over-TLS and common VPN ports are blocked. Containers and VMs can't use other DNS either. Its one exception is a company VPN given at the first install ([below](#company-issued-machines-vpn)). |
 | hosts blocklist | ~8,400 adult domains in `/etc/hosts`. |
 | tor-guard | Stops and removes Tor, Tor Browser, Tor bridges, and any browser that isn't one of the managed ones, however it got there (Flatpak, Snap, AppImage, tarball, renamed). Blocks Flathub browser and Tor apps, and drops traffic to every Tor relay. |
 | apt pin / dnf exclude | Brave, Chrome, Edge, Vivaldi, Opera, LibreWolf, Tor and similar can't be installed with apt or dnf (and tor-guard removes any installed another way). |
@@ -141,6 +145,40 @@ reports a problem); every step replaces its previous copy.
 Headless browsers (Playwright, Puppeteer, CI) are allowed. A test browser
 with a window, run from `node_modules` or `~/.cache/ms-playwright`, is
 stopped (not deleted); point headed tests at the system Chromium instead.
+
+## Company-issued machines (VPN)
+
+VPNs are blocked: they're the easiest way around a DNS filter. A
+company-issued laptop may need one to reach the company's network, so there
+is one narrow exception, for OpenVPN to the company's own servers:
+
+```bash
+sudo ./install.sh --company-vpn vpn.example.com:1194/udp \
+  --company-dns 10.0.0.53 --company-domains corp.example.com
+```
+
+- **Only at the first install.** The company's IT gives it when setting the
+  machine up. A later re-run can't add it, add a server or change one: it keeps
+  the allowance as given, or takes it away with `--remove-company-vpn`. A
+  re-run also removes any allowance that wasn't given at the first install.
+- **Only the named servers**, by hostname, on the named port and protocol.
+  A server on the kit's block lists (VPN services, proxies) is refused, and the
+  names are looked up through dns-guard.
+- **Traffic through the tunnel stays filtered.** DNS still goes through
+  dns-guard and Cloudflare Families; the DNS server the VPN pushes is ignored.
+  The company's DNS answers only `--company-domains`, and only dns-guard can
+  ask it: no browser or other program can reach it on port 53.
+- **Checked.** tsfw-kit-check reports any accept rule in egress-guard that
+  isn't this allowance, and the VM tests run a real OpenVPN server and try
+  the ways around it (an unnamed server, another protocol, asking the
+  company's DNS directly, re-running the installer to add a server).
+
+What it can't cover: the company's own network. A web proxy or other service
+there that relays traffic to the internet, reached through the tunnel, isn't
+filtered by this machine beyond DNS. That's for the company's network to
+filter. The internal domains are answered by the company's DNS, not filtered.
+And whoever runs the first install chooses the servers, which is why this is
+for machines a company sets up, never your own.
 
 ## A wrongly blocked site
 

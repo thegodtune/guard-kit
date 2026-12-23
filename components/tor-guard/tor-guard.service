@@ -1,7 +1,9 @@
 [Unit]
 Description=tor-guard: keep Tor and Tor Browser off this machine
-After=network-online.target local-fs.target
-Wants=network-online.target
+# Not after network-online.target: that can take minutes (or never come, with
+# no network), and Tor would be free meanwhile. It starts from its cached
+# relay list and refreshes once the network is up.
+After=local-fs.target
 
 [Service]
 ExecStart=/usr/bin/python3 -I -u /opt/tor-guard/tor-guard.py

@@ -21,17 +21,27 @@
 #   --extension-guard-password PW
 #                  ExtensionGuard's uninstall password (otherwise you're asked;
 #                  with --yes and no terminal, a random one nobody knows)
+#   --company-vpn HOST:PORT/PROTO,...
+#                  company-issued machines only, FIRST install only: allow
+#                  OpenVPN to these servers (e.g. vpn.example.com:1194/udp).
+#                  A re-run can never add or widen it. DNS stays filtered.
+#   --company-dns IP,...  --company-domains DOMAIN,...
+#                  with --company-vpn: the company's DNS server (through the
+#                  VPN) answers these internal domains, and nothing else
+#   --remove-company-vpn
+#                  take a company VPN allowance away again
 #
 # Safe to re-run. Works offline with a bundle. Never stops halfway: a step that
 # can't be done is reported, the rest still install, and DNS always ends up
 # filtered.
 set -uo pipefail
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for f in common detect packages dns modules; do
+for f in common detect packages dns modules company-vpn; do
   # shellcheck disable=SC1090
   . "$KIT/lib/$f.sh"
 done
 
+GK_CV_SERVERS= GK_CV_DNS= GK_CV_DOMAINS= GK_CV_REMOVE=0
 YES=0 FORCE=0 GK_SOCIAL=0 GK_SOCIAL_ALLOW= GK_BUNDLE_ARG="" GK_USER="${SUDO_USER:-}" GK_EG_PASSWORD="${GK_EG_PASSWORD:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -44,13 +54,17 @@ while [ $# -gt 0 ]; do
     --bundle) GK_BUNDLE_ARG=$2; shift ;;
     --user) GK_USER=$2; shift ;;
     --extension-guard-password) GK_EG_PASSWORD=$2; shift ;;
-    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+    --company-vpn) GK_CV_SERVERS=$2; shift ;;
+    --company-dns) GK_CV_DNS=$2; shift ;;
+    --company-domains) GK_CV_DOMAINS=$2; shift ;;
+    --remove-company-vpn) GK_CV_REMOVE=1 ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
     *) echo "unknown option: $1"; exit 64 ;;
   esac
   shift
 done
 GK_YES=$YES
-export GK_BUNDLE_ARG KIT GK_YES GK_EG_PASSWORD
+export GK_BUNDLE_ARG KIT GK_YES GK_EG_PASSWORD GK_CV_REMOVE
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo $0 $*"; exit 1; }
 [ "$GK_USER" = root ] && GK_USER=""
@@ -99,6 +113,9 @@ choose_social() {
   export GK_SOCIAL_GROUPS
 }
 choose_social
+# Checked now, before anything changes: refused outright unless this is the first install.
+if [ $GK_CV_REMOVE = 1 ] && [ -n "$GK_CV_SERVERS" ]; then echo "--company-vpn and --remove-company-vpn: pick one."; exit 64; fi
+company_vpn_parse
 
 cat <<EOF
 
@@ -116,6 +133,7 @@ $( [ -n "$GK_SOCIAL_GROUPS" ] && echo "  - Social media blocked whole: $(printf 
     This can't be switched off later." )
   - AI agents (Claude Code, Codex, Gemini CLI, Copilot CLI and others) get a
     locked standing request to decline helping weaken or get around any of this.
+$(company_vpn_summary)
 
 It is meant for your own computer, or one you look after with its user's
 knowledge (for example a child's). There is deliberately no uninstaller.
@@ -146,6 +164,7 @@ step "nsfw-guard"                       mod_nsfw_guard
 step "Docker"                           mod_docker
 step "tor-guard"                        mod_tor_guard
 step "dns-guard"                        mod_dns_guard
+step "company VPN"                      mod_company_vpn
 step "after-update check"               mod_autocheck
 step "installed copy"                   mod_install_copy
 step "AI agents' standing request"      mod_agents

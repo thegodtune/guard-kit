@@ -14,6 +14,7 @@ dnf_name() {
     bind9-dnsutils|dnsutils) echo bind-utils ;;
     python3-venv) echo "" ;;            # venv is part of python3 here
     firefox-esr) echo firefox ;;
+    network-manager-openvpn) echo NetworkManager-openvpn ;;
     *) echo "$1" ;;
   esac
 }

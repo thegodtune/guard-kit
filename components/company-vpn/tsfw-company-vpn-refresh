@@ -1,0 +1,40 @@
+#!/bin/bash
+# tsfw-company-vpn-refresh: looks up the company VPN servers named at the first
+# install (/etc/tsfw-kit/company-vpn.json) through dns-guard, and loads their
+# addresses into egress-guard's allowance. Run at boot, every 10 minutes and
+# whenever egress-guard (re)starts. Only those hosts, ports and protocols.
+set -uo pipefail
+J=/etc/tsfw-kit/company-vpn.json OUT=/etc/tsfw-kit/company-vpn-ips.nft
+[ -f "$J" ] || exit 0
+# Made next to the result: the confined nft (SELinux) may read etc_t, not tmp_t.
+tmp=$(mktemp /etc/tsfw-kit/.company-vpn-ips.XXXXXX); trap 'rm -f "$tmp"' EXIT
+python3 -I - "$J" > "$tmp" <<'PY' || { echo "no addresses for the company VPN servers (offline?); keeping the last ones"; exit 1; }
+import ipaddress, json, subprocess, sys
+c = json.load(open(sys.argv[1]))
+el = {"4": [], "6": []}
+for s in c["servers"]:
+    for rr, fam in (("A", "4"), ("AAAA", "6")):
+        # Through dns-guard: a server on a block list resolves to nothing.
+        r = subprocess.run(["dig", "+short", "+time=3", "+tries=2", "@127.0.0.2", s["host"], rr],
+                           capture_output=True, text=True)
+        for w in r.stdout.split():
+            try:
+                a = ipaddress.ip_address(w)
+            except ValueError:
+                continue   # a CNAME on the way
+            if a.is_unspecified or a.is_loopback or a.is_multicast:
+                continue
+            el[fam].append(f"{a} . {s['proto']} . {s['port']}")
+if not el["4"] and not el["6"]:
+    sys.exit(1)
+for fam in ("4", "6"):
+    print(f"flush set inet egress_guard company_vpn{fam}")
+    if el[fam]:
+        print(f"add element inet egress_guard company_vpn{fam} {{ {', '.join(sorted(set(el[fam])))} }}")
+PY
+nft -f "$tmp" || exit 1
+if ! cmp -s "$tmp" "$OUT"; then
+  # Written in place, so the file keeps its SELinux label (etc_t).
+  chattr -i "$OUT" 2>/dev/null; cat "$tmp" > "$OUT"; chattr +i "$OUT" 2>/dev/null
+fi
+exit 0

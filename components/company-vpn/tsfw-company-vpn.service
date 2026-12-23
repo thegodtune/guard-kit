@@ -1,0 +1,8 @@
+[Unit]
+Description=tsfw-kit: look up the company VPN servers for egress-guard
+After=dns-guard.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tsfw-company-vpn-refresh

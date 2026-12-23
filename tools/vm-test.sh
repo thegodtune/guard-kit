@@ -13,8 +13,14 @@
 #                     kit over it: settings move, the old checker retires
 #     release         the published release, installed the way a stranger
 #                     would: the one-line get.sh, nothing copied in
+#     company-vpn     a company laptop (NetworkManager + systemd-resolved) given
+#                     --company-vpn at the first install, with a real OpenVPN
+#                     server on the host (tools/vm/openvpn-server.sh, Docker):
+#                     the named server works, DNS stays filtered through a full
+#                     tunnel, and every way around it is tried
 #
-# Needs qemu-system-x86, qemu-utils, genisoimage and /dev/kvm. Logs go to vm-logs/.
+# Needs qemu-system-x86, qemu-utils, genisoimage and /dev/kvm (company-vpn: Docker
+# too). Logs go to vm-logs/.
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
 v=$1; sc=$2
@@ -93,6 +99,9 @@ mkdir -p /home/tester/apps && curl -fsSL \"https://download.mozilla.org/?product
 case $sc in
   networkmanager) case $v in fedora-*) pkgs="$pkgs NetworkManager" ;; *) pkgs="$pkgs network-manager" ;; esac ;;
   resolved|upgrade) pkgs="$pkgs systemd-resolved" ;;
+  # The company's laptop image: NetworkManager with its OpenVPN plugin.
+  company-vpn) case $v in fedora-*) pkgs="$pkgs NetworkManager NetworkManager-openvpn systemd-resolved" ;;
+                          *) pkgs="$pkgs network-manager network-manager-openvpn systemd-resolved" ;; esac ;;
 esac
 case $sc in
   networkmanager) prep='printf "[main]\ndns=default\nrc-manager=file\n" > /etc/NetworkManager/conf.d/10-dns.conf
@@ -100,6 +109,14 @@ printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-man
 systemctl restart NetworkManager; sleep 5' ;;
   resolved|upgrade) prep='systemctl enable --now systemd-resolved
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf' ;;
+  # A desktop's setup: NetworkManager runs the network (cloud images hand it to
+  # networkd through netplan) and hands DNS, a VPN's too, to systemd-resolved.
+  company-vpn) prep='if [ -d /etc/netplan ]; then printf "network:\n  version: 2\n  renderer: NetworkManager\n" > /etc/netplan/99-desktop.yaml; chmod 600 /etc/netplan/99-desktop.yaml; netplan apply; sleep 5; fi
+printf "[main]\ndns=systemd-resolved\n" > /etc/NetworkManager/conf.d/10-dns.conf
+printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-manage.conf
+systemctl enable --now systemd-resolved
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+systemctl restart NetworkManager; sleep 5' ;;
   *) prep=':' ;;
 esac
 # Fedora runs resolved by default, /etc/resolv.conf linked into it: here
@@ -134,12 +151,81 @@ boot() {
     -nic "user,model=virtio,hostfwd=tcp:127.0.0.1:$PORT-:22"
   wait_ssh
 }
-cleanup() { [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null || true; }
+cleanup() {
+  [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null
+  [ "$sc" = company-vpn ] && { cp "$W"/ovpn/*.log "$LOGS/" 2>/dev/null; docker rm -f "tsfw-ovpn-$PORT" >/dev/null 2>&1; }
+  return 0
+}
 trap cleanup EXIT
+
+# --- company VPN helpers -----------------------------------------------------------
+# ovpn_files: the client configs, imported into NetworkManager as a company would:
+# corp-udp (the named server), corp-tcp (the named host, a protocol nobody named),
+# rogue-udp (the same server at an address nobody named).
+ovpn_files() {
+  local n remote proto
+  for n in corp-udp corp-tcp rogue-udp; do
+    case $n in corp-udp) remote=10-0-2-2.sslip.io proto=udp ;; corp-tcp) remote=10-0-2-2.sslip.io proto=tcp-client ;; rogue-udp) remote=$ROGUE proto=udp ;; esac
+    { printf 'client\ndev tun\nproto %s\nremote %s 1194\nnobind\nremote-cert-tls server\nverb 3\n' "$proto" "$remote"; cat "$W/ovpn/client.inline"; } > "$W/$n.ovpn"
+    scp_ "$W/$n.ovpn" tester@127.0.0.1:/tmp/$n.ovpn
+    ssh_ "sudo nmcli connection import type openvpn file /tmp/$n.ovpn >/dev/null && sudo restorecon -R /root/.cert 2>/dev/null; true"
+  done
+}
+vpn_up()   { local rc=0; ssh_ "sudo nmcli --wait 60 connection up $1" >> "$LOGS/vpn-$1.txt" 2>&1 || rc=$?; vpn_down "$1"; return $rc; }
+vpn_down() { ssh_ "sudo nmcli connection down $1 >/dev/null 2>&1; true"; }
+# refused ARGS TEXT WHAT: the installer refuses ARGS, saying TEXT.
+refused() {
+  local out rc
+  out=$(ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh $1" 2>&1) && rc=0 || rc=$?
+  [ $rc != 0 ] && grep -q "$2" <<<"$out" && grep -q "Nothing was changed" <<<"$out" \
+    && pass "refused: $3" || fail "not refused: $3 (exit $rc: $(tail -2 <<<"$out" | tr '\n' ' ' | cut -c1-150))"
+}
+# company_checks PHASE: with the VPN up, through a full tunnel.
+company_checks() {
+  vpn_up corp-tcp && fail "VPN: the named host over TCP (not named) connected ($1)" || pass "VPN: the named host over TCP is blocked ($1)"
+  vpn_up rogue-udp && fail "VPN: a server nobody named connected ($1)" || pass "VPN: a server nobody named is blocked ($1)"
+  if ! ssh_ "sudo nmcli --wait 60 connection up corp-udp" >> "$LOGS/vpn-corp-udp.txt" 2>&1; then
+    fail "VPN: the named server doesn't connect ($1)"; return
+  fi
+  pass "VPN: the named server connects ($1)"
+  ssh_ 'ip route get 1.1.1.3 | grep -q " dev tun"' && pass "VPN: a full tunnel (traffic leaves through the company) ($1)" || fail "VPN: not a full tunnel ($1)"
+  local a
+  a=$(ssh_ 'getent ahostsv4 intranet.corp.test | head -1 | cut -d" " -f1' || true)
+  [ "$a" = 10.8.0.1 ] && pass "DNS: internal name answered by the company's DNS ($1)" || fail "DNS: internal name gave '$a' ($1)"
+  a=$(ssh_ 'getent ahostsv4 example.com | head -1 | cut -d" " -f1' || true)
+  [ -n "$a" ] && [ "$a" != 203.0.113.7 ] && pass "DNS: other names don't go to the company's DNS ($1)" || fail "DNS: example.com gave '$a' ($1)"
+  a=$(ssh_ 'getent ahostsv4 pornhub.com | head -1 | cut -d" " -f1' || true)
+  [ "$a" = 0.0.0.0 ] && pass "DNS: adult sites still blocked through the tunnel ($1)" || fail "DNS: pornhub.com gave '$a' through the tunnel ($1)"
+  ssh_ 'dig +time=3 +tries=1 blockaway.net A | grep -q "status: NXDOMAIN"' && pass "DNS: proxy sites still blocked through the tunnel ($1)" || fail "DNS: proxy site resolves through the tunnel ($1)"
+  ssh_ '! resolvectl dns 2>/dev/null | grep -q 10.8.0.1 && ! grep -q 10.8.0.1 /etc/resolv.conf' \
+    && pass "DNS: the VPN's pushed DNS is ignored ($1)" || fail "DNS: the VPN's pushed DNS is in use: $(ssh_ 'resolvectl dns' | tr '\n' ' ' | cut -c1-150) ($1)"
+  ssh_ '! dig +time=3 +tries=1 @10.8.0.1 pornhub.com A >/dev/null' && pass "DNS: a user can't ask the company's DNS directly ($1)" || fail "DNS: a user can ask the company's DNS directly ($1)"
+  ssh_ '! sudo dig +time=3 +tries=1 @10.8.0.1 pornhub.com A >/dev/null' && pass "DNS: root can't ask the company's DNS directly ($1)" || fail "DNS: root can ask the company's DNS directly ($1)"
+  ssh_ '! dig +time=3 +tries=1 +tcp @10.8.0.1 example.com A >/dev/null' && pass "DNS: nor over TCP ($1)" || fail "DNS: the company's DNS answers over TCP ($1)"
+  ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-vpn-up-$1.txt" 2>&1 || true
+  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-vpn-up-$1.txt" && pass "self-test passes with the VPN up ($1)" || fail "self-test with the VPN up ($1)"
+  vpn_down corp-udp
+}
+
+# The company's OpenVPN server, on this host (the VM reaches it at 10.0.2.2,
+# by the name 10-0-2-2.sslip.io). The same server at the host's Docker bridge
+# address is "a server nobody named".
+if [ "$sc" = company-vpn ]; then
+  say "company OpenVPN server (Docker)"
+  rm -rf "$W/ovpn"; mkdir -p "$W/ovpn"; cp "$KIT/tools/vm/openvpn-server.sh" "$W/ovpn/"
+  docker rm -f "tsfw-ovpn-$PORT" >/dev/null 2>&1 || true
+  docker run -d --name "tsfw-ovpn-$PORT" --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv4.ip_forward=1 \
+    -p 1194:1194/udp -p 1194:1194/tcp -v "$W/ovpn:/srv" debian:trixie bash /srv/openvpn-server.sh >/dev/null
+  for i in $(seq 1 120); do [ -f "$W/ovpn/ready" ] && break; sleep 2; done
+  [ -f "$W/ovpn/ready" ] || { docker logs "tsfw-ovpn-$PORT" | tail -20; echo "the OpenVPN server didn't start"; exit 1; }
+  ROGUE=$(ip -4 -o addr show docker0 | awk '{print $4}' | cut -d/ -f1)
+  echo "  server ready; unnamed address: $ROGUE"
+fi
 
 say "boot ($sc)"
 boot
 for i in $(seq 1 120); do ssh_ test -f /var/lib/cloud/ready-for-test && break; sleep 5; done
+[ "$sc" = company-vpn ] && ssh_ 'nmcli general; nmcli device' > "$LOGS/nm-devices.txt" 2>&1 || true
 ssh_ 'cat /etc/os-release | grep PRETTY; python3 -V; readlink -f /etc/resolv.conf; systemctl is-active NetworkManager systemd-resolved 2>/dev/null | tr "\n" " "' | tee "$LOGS/vm-info.txt"
 
 say "AI agents: existing notes, and symlinks that try to lead root elsewhere"
@@ -164,6 +250,21 @@ args="--yes"
 # Social media: all blocked (networkmanager), all but Reddit (resolved), none (offline).
 [ "$sc" = networkmanager ] && args="$args --block-social"
 [ "$sc" = resolved ] && args="$args --block-social --social-allow Reddit"
+CV_ARGS="--company-vpn 10-0-2-2.sslip.io:1194/udp --company-dns 10.8.0.1 --company-domains corp.test"
+if [ "$sc" = company-vpn ]; then
+  args="$args $CV_ARGS"
+  ovpn_files
+  say "company VPN: before the install (controls, and what the installer refuses)"
+  vpn_up corp-udp && pass "control: named server connects before the install" || fail "control: named server doesn't connect even before the install"
+  vpn_up rogue-udp && pass "control: unnamed address connects before the install" || fail "control: unnamed address doesn't connect even before the install"
+  vpn_up corp-tcp && pass "control: TCP connects before the install" || fail "control: TCP doesn't connect even before the install"
+  refused "--yes --company-vpn nordvpn.com:1194/udp" "block list" "a VPN service's server"
+  refused "--yes --company-vpn 10-0-2-2.sslip.io:1194/udp --company-dns 10.8.0.1 --company-domains test" "two labels" "a one-label internal domain"
+  refused "--yes --company-vpn 203.0.113.5:1194/udp" "hostname" "a bare IP address"
+  refused "--yes --company-vpn 10-0-2-2.sslip.io:53/udp" "DNS port" "a DNS port"
+  ssh_ '[ ! -e /etc/tsfw-kit ] && ! sudo nft list table inet egress_guard >/dev/null 2>&1' \
+    && pass "refusals changed nothing (still a first install)" || fail "a refused install changed the machine"
+fi
 if [ "$sc" = offline ]; then
   b="$KIT/dist/tsfw-kit-bundle-$bid-amd64.tar"
   [ -f "$b" ] || { echo "missing $b (tools/build-bundle.sh $v)"; exit 1; }
@@ -358,6 +459,7 @@ say "firefox (after install)"
 if [ "$sc" = offline ]; then firefox_checks offline "after install"; else firefox_checks online "after install"; fi
 say "nsfw-guard (after install)"
 nsfw_checks
+[ "$sc" = company-vpn ] && { say "company VPN (after install)"; company_checks "after install"; }
 
 say "reboot"
 ssh_ 'sudo systemctl reboot' || true
@@ -375,6 +477,7 @@ say "firefox (after reboot)"
 firefox_checks online "after reboot"
 say "desktop session (after reboot)"
 desktop_checks
+[ "$sc" = company-vpn ] && { say "company VPN (after reboot)"; company_checks "after reboot"; }
 
 say "re-run the installer on a protected machine"
 set +e
@@ -389,6 +492,39 @@ agent_checks
 snap_checks "after re-install"
 say "social media (after re-install without the option)"
 social_checks "after re-install"
+
+if [ "$sc" = company-vpn ]; then
+  say "company VPN (after re-install): kept, can't be widened, tampering caught"
+  company_checks "after re-install"
+  before=$(ssh_ 'sudo cat /etc/tsfw-kit/company-vpn.json')
+  refused "--yes --company-vpn 10-0-2-2.sslip.io:1194/udp,other.example.com:443/tcp" "first install" "adding a server on a re-run"
+  refused "--yes $CV_ARGS" "first install" "giving it again on a re-run"
+  [ "$(ssh_ 'sudo cat /etc/tsfw-kit/company-vpn.json')" = "$before" ] && pass "allowance unchanged by the refused re-runs" || fail "a refused re-run changed the allowance"
+  ssh_ 'sudo nft insert rule inet egress_guard out udp dport 51820 accept'
+  ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-tampered.txt" 2>&1 || true
+  grep -q 'FAIL.*egress_guard: only the company VPN allowance' "$LOGS/check-tampered.txt" \
+    && pass "self-test catches a hand-added accept rule" || fail "self-test missed a hand-added accept rule"
+  ssh_ 'sudo systemctl restart egress-guard; sleep 5; sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-restored.txt" 2>&1 || true
+  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-restored.txt" && pass "restarting egress-guard drops it, allowance back" || fail "after restarting egress-guard"
+  say "company VPN: --remove-company-vpn"
+  ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh --yes --remove-company-vpn" > "$LOGS/remove.log" 2>&1 && pass "removal re-run exit 0" || fail "removal re-run"
+  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/remove.log" && pass "self-test passes after removal" || fail "self-test after removal"
+  vpn_up corp-udp && fail "VPN: the named server still connects after removal" || pass "VPN: blocked again after removal"
+  ssh_ '[ ! -e /etc/tsfw-kit/company-vpn.json ] && [ ! -e /etc/systemd/system/egress-guard.service.d/company-vpn.conf ] && ! sudo nft list chain inet egress_guard out | grep -qE "accept$|accept comment"' \
+    && pass "removal: nothing of the allowance left" || fail "removal: leftovers"
+fi
+
+# Any machine: an allowance made by hand, not given at the first install, is
+# caught by the self-test and removed by a re-run.
+if [ "$sc" = networkmanager ]; then
+  say "a hand-made VPN allowance"
+  ssh_ 'sudo mkdir -p /etc/systemd/system/egress-guard.service.d && printf "[Service]\nExecStart=/usr/sbin/nft insert rule inet egress_guard out udp dport 1194 accept\n" | sudo tee /etc/systemd/system/egress-guard.service.d/company-vpn.conf >/dev/null && sudo systemctl daemon-reload && sudo systemctl restart egress-guard'
+  ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-handmade.txt" 2>&1 || true
+  grep -q 'FAIL.*egress_guard: no exceptions' "$LOGS/check-handmade.txt" && pass "self-test catches it" || fail "self-test missed a hand-made allowance"
+  ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh --yes" > "$LOGS/reinstall-handmade.log" 2>&1 || true
+  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/reinstall-handmade.log" && ssh_ '[ ! -e /etc/systemd/system/egress-guard.service.d/company-vpn.conf ] && ! sudo nft list chain inet egress_guard out | grep -qE "accept$|accept comment"' \
+    && pass "a re-run removes it" || fail "a re-run left the hand-made allowance"
+fi
 
 # SELinux (Fedora): the kit must work without a single denial.
 if ssh_ 'command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]'; then
