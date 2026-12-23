@@ -251,7 +251,8 @@ mod_dns_guard() {
   have dnsmasq || { warn "dnsmasq missing: proxy-site block not installed; DNS stays on Cloudflare Families"; return 1; }
   local c="$KIT/components/dns-guard" f
   put "$c/update.py" /opt/dns-guard/update.py
-  for f in dnsmasq.conf extra-block.txt allow.txt; do put "$c/$f" "/etc/dns-guard/$f"; done
+  put "$c/upstream.py" /opt/dns-guard/upstream.py
+  for f in dnsmasq.conf unbound.conf extra-block.txt allow.txt; do put "$c/$f" "/etc/dns-guard/$f"; done
   # Social media chosen at install (choose_social): only ever grows.
   if [ -n "${GK_SOCIAL_GROUPS:-}" ]; then
     printf '%s\n' "$GK_SOCIAL_GROUPS" | write "$GK_ETC/social-groups"
@@ -260,7 +261,7 @@ mod_dns_guard() {
       social_domains "${g[@]}"; } | write /etc/dns-guard/social-block.txt
     config_set social_groups "$(printf '%s\n' "$GK_SOCIAL_GROUPS" | python3 -Ic 'import json,sys;print(json.dumps(sys.stdin.read().split("\n")[:-1]))')"
   fi
-  for f in dns-guard.service dns-guard-update.service dns-guard-update.timer; do put "$c/$f" "/etc/systemd/system/$f"; done
+  for f in dns-guard.service dns-guard-update.service dns-guard-update.timer dns-guard-tls.service dns-guard-upstream.service; do put "$c/$f" "/etc/systemd/system/$f"; done
   # Seed the lists (used when offline, replaced by the daily refresh online).
   install -d -m 755 /var/lib/dns-guard
   # SELinux (Fedora): the confined dnsmasq and nft read these lists, and both
@@ -271,6 +272,30 @@ mod_dns_guard() {
   done
   # A stock dnsmasq service would take port 53 on every address.
   systemctl disable --now dnsmasq 2>/dev/null || true
+  # Families over TLS (unbound). Plain DNS to Families until it's shown to
+  # work, and wherever it can't (dns-guard-upstream switches between them).
+  local had_unbound=0; installed unbound && had_unbound=1
+  pkg_ensure unbound
+  # The distro's own unbound service, if installing it started one: not ours.
+  [ $had_unbound = 1 ] || systemctl disable --now unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
+  local ca="" c
+  for c in /etc/ssl/certs/ca-certificates.crt /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
+    [ -s "$c" ] && { ca=$c; break; }
+  done
+  [ -n "$ca" ] || warn "no CA certificates found: DNS over TLS can't check Cloudflare's certificate (plain DNS to Families instead)"
+  printf 'server:\n  tls-cert-bundle: "%s"\n' "$ca" > /var/lib/dns-guard/unbound-ca.conf
+  # AppArmor (Debian, Ubuntu): unbound's profile reads only /etc/unbound;
+  # let it read dns-guard's config and the CA certificates too.
+  if [ -f /etc/apparmor.d/usr.sbin.unbound ]; then
+    local aa=/etc/apparmor.d/local/usr.sbin.unbound
+    if ! grep -q 'tsfw-kit' "$aa" 2>/dev/null; then
+      printf '%s\n' "# tsfw-kit: dns-guard-tls (unbound with dns-guard's config)" \
+        "/etc/dns-guard/ r," "/etc/dns-guard/unbound.conf r," "/var/lib/dns-guard/unbound-ca.conf r," \
+        "/etc/ssl/certs/ r," "/etc/ssl/certs/** r," "/usr/share/ca-certificates/** r," >> "$aa"
+    fi
+    have apparmor_parser && { apparmor_parser -r /etc/apparmor.d/usr.sbin.unbound 2>/dev/null || warn "couldn't reload unbound's AppArmor profile"; }
+  fi
+  [ -s /var/lib/dns-guard/upstream.conf ] || printf '# Cloudflare Families, plain DNS (until TLS is shown to work)\nserver=1.1.1.3\nserver=1.0.0.3\nserver=2606:4700:4700::1113\nserver=2606:4700:4700::1003\n' > /var/lib/dns-guard/upstream.conf
   systemctl daemon-reload
   python3 -I /opt/dns-guard/update.py --no-restart
   systemctl enable dns-guard >/dev/null 2>&1
@@ -284,6 +309,16 @@ mod_dns_guard() {
     touch "$GK_ETC/dns-guard-active"
     systemctl enable --now dns-guard-update.timer >/dev/null 2>&1
     config_add_component dns-guard
+    if have unbound; then
+      systemctl enable dns-guard-tls dns-guard-upstream >/dev/null 2>&1
+      systemctl restart dns-guard-tls dns-guard-upstream
+      config_add_component dns-tls
+      local i; for i in $(seq 1 20); do grep -q '^server=127.0.0.3' /var/lib/dns-guard/upstream.conf && break; sleep 1; done
+      if grep -q '^server=127.0.0.3' /var/lib/dns-guard/upstream.conf; then say "  upstream: Cloudflare Families over TLS"
+      else say "  upstream: Cloudflare Families, plain DNS for now (TLS couldn't get out yet; retried every 30 seconds)"; fi
+    else
+      warn "unbound missing: DNS goes to Cloudflare Families unencrypted"
+    fi
   else
     # Fail closed: back to Cloudflare Families, which still blocks adult sites.
     warn "system DNS would not go through dns-guard; reverted to Cloudflare Families"

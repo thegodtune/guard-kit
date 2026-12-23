@@ -67,14 +67,19 @@ def resolver():
     return "127.0.0.1"
 
 
-def dig(name, server):
+def dig(name, server, again=True):
     _, o = run(["dig", "+time=2", "+tries=2", f"@{server}", name, "A"])
+    # Once more after a moment: dns-guard may be switching between TLS and plain DNS.
+    if again and not ("status: NOERROR" in o or "status: NXDOMAIN" in o):
+        time.sleep(3)
+        return dig(name, server, again=False)
     status = "?"
     for l in o.splitlines():
         if "status:" in l:
             status = l.split("status:")[1].split(",")[0].strip()
-    _, short = run(["dig", "+short", "+time=2", "+tries=1", f"@{server}", name, "A"])
-    ips = [w for w in short.split() if w.replace(".", "").isdigit()]
+    # The addresses from the same answer (a second query could time out alone).
+    ips = [l.split()[-1] for l in o.splitlines()
+           if not l.startswith(";") and len(l.split()) >= 5 and l.split()[3] == "A"]
     return status, ips
 
 
@@ -111,6 +116,16 @@ def checks(cfg):
             want_drops = 7
         drops = [l.strip() for l in chain.splitlines() if l.strip().endswith("drop")]
         vpn = [l for l in drops if "1194" in l]
+        # WireGuard is let through only from Tailscale's port, only where Tailscale is installed.
+        _, wg = run(["nft", "-j", "list", "set", "inet", "egress_guard", "wg_ok"])
+        try:
+            wg_ok = sorted(next(x["set"] for x in json.loads(wg)["nftables"] if "set" in x).get("elem", []))
+        except Exception:
+            wg_ok = None
+        check("egress_guard: WireGuard only for Tailscale, where installed",
+              wg_ok == [] or (wg_ok == [41641] and shutil.which("tailscaled") is not None), str(wg_ok))
+        _, chain_in = run(["nft", "list", "chain", "inet", "egress_guard", "in"])
+        check("egress_guard: VPNs started from outside blocked", len([l for l in chain_in.splitlines() if l.strip().endswith("drop")]) >= 3)
         check("egress_guard: its blocks are loaded (DNS, DoT, DoH, VPN ports)",
               len(drops) >= want_drops and len(vpn) >= 2, f"{len(drops)} of {want_drops} drop rules live")
         if cv is None:
@@ -174,6 +189,18 @@ def checks(cfg):
         check("nftables dns_guard (DoH servers, container DNS)", "inet dns_guard" in tables)
         st, _ = dig("croxyproxy.com", resolver())
         check("system DNS goes through dns-guard (proxy sites blocked)", st == "NXDOMAIN", st)
+        # Its upstream is only ever Cloudflare Families: over TLS (127.0.0.3)
+        # or, where TLS can't get out, its plain addresses.
+        up = [l.strip() for l in (read("/var/lib/dns-guard/upstream.conf") or b"").decode().splitlines()
+              if l.strip() and not l.startswith("#")]
+        plain = ["server=1.1.1.3", "server=1.0.0.3", "server=2606:4700:4700::1113", "server=2606:4700:4700::1003"]
+        check("dns-guard asks only Cloudflare Families", up in (["server=127.0.0.3"], plain), ", ".join(up)[:120])
+        if "dns-tls" in comps:
+            service("dns-guard-tls")
+            service("dns-guard-upstream")
+            if up == ["server=127.0.0.3"]:
+                st, ips = dig("pornhub.com", "127.0.0.3")
+                check("Families over TLS answers (and blocks)", ips == ["0.0.0.0"], st)
         groups = cfg.get("social_groups", [])
         if groups:
             names, g = {}, None
@@ -235,6 +262,8 @@ def checks(cfg):
                       ("components/tor-guard/flatpak-tor-filter", "/etc/flatpak/tor-guard.filter")],
         "dns-guard": [("components/dns-guard/update.py", "/opt/dns-guard/update.py"),
                       ("components/dns-guard/dnsmasq.conf", "/etc/dns-guard/dnsmasq.conf"),
+                      ("components/dns-guard/unbound.conf", "/etc/dns-guard/unbound.conf"),
+                      ("components/dns-guard/upstream.py", "/opt/dns-guard/upstream.py"),
                       ("components/dns-guard/extra-block.txt", "/etc/dns-guard/extra-block.txt"),
                       ("components/dns-guard/allow.txt", "/etc/dns-guard/allow.txt")],
         "egress-guard": [("system/egress-guard.nft", "/etc/egress-guard.nft")],

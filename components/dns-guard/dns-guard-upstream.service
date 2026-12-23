@@ -1,0 +1,11 @@
+[Unit]
+Description=dns-guard: use Families over TLS whenever it works, plain DNS to Families otherwise
+After=dns-guard.service dns-guard-tls.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I -u /opt/dns-guard/upstream.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
