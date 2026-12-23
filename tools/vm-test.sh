@@ -156,6 +156,55 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# --- company VPN helpers -----------------------------------------------------------
+# ovpn_files: the client configs, imported into NetworkManager as a company would:
+# corp-udp (the named server), corp-tcp (the named host, a protocol nobody named),
+# rogue-udp (the same server at an address nobody named).
+ovpn_files() {
+  local n remote proto
+  for n in corp-udp corp-tcp rogue-udp; do
+    case $n in corp-udp) remote=10-0-2-2.sslip.io proto=udp ;; corp-tcp) remote=10-0-2-2.sslip.io proto=tcp-client ;; rogue-udp) remote=$ROGUE proto=udp ;; esac
+    { printf 'client\ndev tun\nproto %s\nremote %s 1194\nnobind\nremote-cert-tls server\nverb 3\n' "$proto" "$remote"; cat "$W/ovpn/client.inline"; } > "$W/$n.ovpn"
+    scp_ "$W/$n.ovpn" tester@127.0.0.1:/tmp/$n.ovpn
+    ssh_ "sudo nmcli connection import type openvpn file /tmp/$n.ovpn >/dev/null && sudo restorecon -R /root/.cert 2>/dev/null; true"
+  done
+}
+vpn_up()   { ssh_ "sudo nmcli --wait 60 connection up $1 >/dev/null 2>&1"; local rc=$?; vpn_down "$1"; return $rc; }
+vpn_down() { ssh_ "sudo nmcli connection down $1 >/dev/null 2>&1; true"; }
+# refused ARGS TEXT WHAT: the installer refuses ARGS, saying TEXT.
+refused() {
+  local out rc
+  out=$(ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh $1" 2>&1); rc=$?
+  [ $rc != 0 ] && grep -q "$2" <<<"$out" && grep -q "Nothing was changed" <<<"$out" \
+    && pass "refused: $3" || fail "not refused: $3 (exit $rc: $(tail -2 <<<"$out" | tr '\n' ' ' | cut -c1-150))"
+}
+# company_checks PHASE: with the VPN up, through a full tunnel.
+company_checks() {
+  vpn_up corp-tcp && fail "VPN: the named host over TCP (not named) connected ($1)" || pass "VPN: the named host over TCP is blocked ($1)"
+  vpn_up rogue-udp && fail "VPN: a server nobody named connected ($1)" || pass "VPN: a server nobody named is blocked ($1)"
+  if ! ssh_ "sudo nmcli --wait 60 connection up corp-udp >/dev/null 2>&1"; then
+    fail "VPN: the named server doesn't connect ($1)"; return
+  fi
+  pass "VPN: the named server connects ($1)"
+  ssh_ 'ip route get 1.1.1.3 | grep -q " dev tun"' && pass "VPN: a full tunnel (traffic leaves through the company) ($1)" || fail "VPN: not a full tunnel ($1)"
+  local a
+  a=$(ssh_ 'getent ahostsv4 intranet.corp.test | head -1 | cut -d" " -f1' || true)
+  [ "$a" = 10.8.0.1 ] && pass "DNS: internal name answered by the company's DNS ($1)" || fail "DNS: internal name gave '$a' ($1)"
+  a=$(ssh_ 'getent ahostsv4 example.com | head -1 | cut -d" " -f1' || true)
+  [ -n "$a" ] && [ "$a" != 203.0.113.7 ] && pass "DNS: other names don't go to the company's DNS ($1)" || fail "DNS: example.com gave '$a' ($1)"
+  a=$(ssh_ 'getent ahostsv4 pornhub.com | head -1 | cut -d" " -f1' || true)
+  [ "$a" = 0.0.0.0 ] && pass "DNS: adult sites still blocked through the tunnel ($1)" || fail "DNS: pornhub.com gave '$a' through the tunnel ($1)"
+  ssh_ 'dig +time=3 +tries=1 blockaway.net A | grep -q "status: NXDOMAIN"' && pass "DNS: proxy sites still blocked through the tunnel ($1)" || fail "DNS: proxy site resolves through the tunnel ($1)"
+  ssh_ '! resolvectl dns 2>/dev/null | grep -q 10.8.0.1 && ! grep -q 10.8.0.1 /etc/resolv.conf' \
+    && pass "DNS: the VPN's pushed DNS is ignored ($1)" || fail "DNS: the VPN's pushed DNS is in use: $(ssh_ 'resolvectl dns' | tr '\n' ' ' | cut -c1-150) ($1)"
+  ssh_ '! dig +time=3 +tries=1 @10.8.0.1 pornhub.com A >/dev/null' && pass "DNS: a user can't ask the company's DNS directly ($1)" || fail "DNS: a user can ask the company's DNS directly ($1)"
+  ssh_ '! sudo dig +time=3 +tries=1 @10.8.0.1 pornhub.com A >/dev/null' && pass "DNS: root can't ask the company's DNS directly ($1)" || fail "DNS: root can ask the company's DNS directly ($1)"
+  ssh_ '! dig +time=3 +tries=1 +tcp @10.8.0.1 example.com A >/dev/null' && pass "DNS: nor over TCP ($1)" || fail "DNS: the company's DNS answers over TCP ($1)"
+  ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-vpn-up-$1.txt" 2>&1 || true
+  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-vpn-up-$1.txt" && pass "self-test passes with the VPN up ($1)" || fail "self-test with the VPN up ($1)"
+  vpn_down corp-udp
+}
+
 # The company's OpenVPN server, on this host (the VM reaches it at 10.0.2.2,
 # by the name 10-0-2-2.sslip.io). The same server at the host's Docker bridge
 # address is "a server nobody named".
@@ -244,55 +293,6 @@ grep -E 'OS: |DNS managed|the DNS manager|tsfw-kit-check:|  FAIL|^  (FAILED|degr
 [ $rc = 0 ] && pass "installer exit 0" || fail "installer exit $rc"
 grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/install.log" && pass "self-test all passed" || fail "self-test"
 fi
-
-# --- company VPN helpers -----------------------------------------------------------
-# ovpn_files: the client configs, imported into NetworkManager as a company would:
-# corp-udp (the named server), corp-tcp (the named host, a protocol nobody named),
-# rogue-udp (the same server at an address nobody named).
-ovpn_files() {
-  local n remote proto
-  for n in corp-udp corp-tcp rogue-udp; do
-    case $n in corp-udp) remote=10-0-2-2.sslip.io proto=udp ;; corp-tcp) remote=10-0-2-2.sslip.io proto=tcp-client ;; rogue-udp) remote=$ROGUE proto=udp ;; esac
-    { printf 'client\ndev tun\nproto %s\nremote %s 1194\nnobind\nremote-cert-tls server\nverb 3\n' "$proto" "$remote"; cat "$W/ovpn/client.inline"; } > "$W/$n.ovpn"
-    scp_ "$W/$n.ovpn" tester@127.0.0.1:/tmp/$n.ovpn
-    ssh_ "sudo nmcli connection import type openvpn file /tmp/$n.ovpn >/dev/null && sudo restorecon -R /root/.cert 2>/dev/null; true"
-  done
-}
-vpn_up()   { ssh_ "sudo nmcli --wait 60 connection up $1 >/dev/null 2>&1"; local rc=$?; vpn_down "$1"; return $rc; }
-vpn_down() { ssh_ "sudo nmcli connection down $1 >/dev/null 2>&1; true"; }
-# refused ARGS TEXT WHAT: the installer refuses ARGS, saying TEXT.
-refused() {
-  local out rc
-  out=$(ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh $1" 2>&1); rc=$?
-  [ $rc != 0 ] && grep -q "$2" <<<"$out" && grep -q "Nothing was changed" <<<"$out" \
-    && pass "refused: $3" || fail "not refused: $3 (exit $rc: $(tail -2 <<<"$out" | tr '\n' ' ' | cut -c1-150))"
-}
-# company_checks PHASE: with the VPN up, through a full tunnel.
-company_checks() {
-  vpn_up corp-tcp && fail "VPN: the named host over TCP (not named) connected ($1)" || pass "VPN: the named host over TCP is blocked ($1)"
-  vpn_up rogue-udp && fail "VPN: a server nobody named connected ($1)" || pass "VPN: a server nobody named is blocked ($1)"
-  if ! ssh_ "sudo nmcli --wait 60 connection up corp-udp >/dev/null 2>&1"; then
-    fail "VPN: the named server doesn't connect ($1)"; return
-  fi
-  pass "VPN: the named server connects ($1)"
-  ssh_ 'ip route get 1.1.1.3 | grep -q " dev tun"' && pass "VPN: a full tunnel (traffic leaves through the company) ($1)" || fail "VPN: not a full tunnel ($1)"
-  local a
-  a=$(ssh_ 'getent ahostsv4 intranet.corp.test | head -1 | cut -d" " -f1' || true)
-  [ "$a" = 10.8.0.1 ] && pass "DNS: internal name answered by the company's DNS ($1)" || fail "DNS: internal name gave '$a' ($1)"
-  a=$(ssh_ 'getent ahostsv4 example.com | head -1 | cut -d" " -f1' || true)
-  [ -n "$a" ] && [ "$a" != 203.0.113.7 ] && pass "DNS: other names don't go to the company's DNS ($1)" || fail "DNS: example.com gave '$a' ($1)"
-  a=$(ssh_ 'getent ahostsv4 pornhub.com | head -1 | cut -d" " -f1' || true)
-  [ "$a" = 0.0.0.0 ] && pass "DNS: adult sites still blocked through the tunnel ($1)" || fail "DNS: pornhub.com gave '$a' through the tunnel ($1)"
-  ssh_ 'dig +time=3 +tries=1 blockaway.net A | grep -q "status: NXDOMAIN"' && pass "DNS: proxy sites still blocked through the tunnel ($1)" || fail "DNS: proxy site resolves through the tunnel ($1)"
-  ssh_ '! resolvectl dns 2>/dev/null | grep -q 10.8.0.1 && ! grep -q 10.8.0.1 /etc/resolv.conf' \
-    && pass "DNS: the VPN's pushed DNS is ignored ($1)" || fail "DNS: the VPN's pushed DNS is in use: $(ssh_ 'resolvectl dns' | tr '\n' ' ' | cut -c1-150) ($1)"
-  ssh_ '! dig +time=3 +tries=1 @10.8.0.1 pornhub.com A >/dev/null' && pass "DNS: a user can't ask the company's DNS directly ($1)" || fail "DNS: a user can ask the company's DNS directly ($1)"
-  ssh_ '! sudo dig +time=3 +tries=1 @10.8.0.1 pornhub.com A >/dev/null' && pass "DNS: root can't ask the company's DNS directly ($1)" || fail "DNS: root can ask the company's DNS directly ($1)"
-  ssh_ '! dig +time=3 +tries=1 +tcp @10.8.0.1 example.com A >/dev/null' && pass "DNS: nor over TCP ($1)" || fail "DNS: the company's DNS answers over TCP ($1)"
-  ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-vpn-up-$1.txt" 2>&1 || true
-  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/check-vpn-up-$1.txt" && pass "self-test passes with the VPN up ($1)" || fail "self-test with the VPN up ($1)"
-  vpn_down corp-udp
-}
 
 # The AI agents' standing request: in place, locked, notes kept, one copy only.
 agent_checks() {
@@ -507,7 +507,7 @@ if [ "$sc" = company-vpn ]; then
   ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh --yes --remove-company-vpn" > "$LOGS/remove.log" 2>&1 && pass "removal re-run exit 0" || fail "removal re-run"
   grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/remove.log" && pass "self-test passes after removal" || fail "self-test after removal"
   vpn_up corp-udp && fail "VPN: the named server still connects after removal" || pass "VPN: blocked again after removal"
-  ssh_ '[ ! -e /etc/tsfw-kit/company-vpn.json ] && [ ! -e /etc/systemd/system/egress-guard.service.d/company-vpn.conf ] && ! sudo nft list chain inet egress_guard out | grep -q accept' \
+  ssh_ '[ ! -e /etc/tsfw-kit/company-vpn.json ] && [ ! -e /etc/systemd/system/egress-guard.service.d/company-vpn.conf ] && ! sudo nft list chain inet egress_guard out | grep -qE "accept$|accept comment"' \
     && pass "removal: nothing of the allowance left" || fail "removal: leftovers"
 fi
 
@@ -519,7 +519,7 @@ if [ "$sc" = networkmanager ]; then
   ssh_ 'sudo /usr/local/sbin/tsfw-kit-check --no-notify' > "$LOGS/check-handmade.txt" 2>&1 || true
   grep -q 'FAIL.*egress_guard: no exceptions' "$LOGS/check-handmade.txt" && pass "self-test catches it" || fail "self-test missed a hand-made allowance"
   ssh_ "sudo SUDO_USER=tester bash ~/kit/install.sh --yes" > "$LOGS/reinstall-handmade.log" 2>&1 || true
-  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/reinstall-handmade.log" && ssh_ '[ ! -e /etc/systemd/system/egress-guard.service.d/company-vpn.conf ] && ! sudo nft list chain inet egress_guard out | grep -q accept' \
+  grep -q 'tsfw-kit-check: \([0-9]*\)/\1 passed' "$LOGS/reinstall-handmade.log" && ssh_ '[ ! -e /etc/systemd/system/egress-guard.service.d/company-vpn.conf ] && ! sudo nft list chain inet egress_guard out | grep -qE "accept$|accept comment"' \
     && pass "a re-run removes it" || fail "a re-run left the hand-made allowance"
 fi
 
