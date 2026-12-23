@@ -666,6 +666,6 @@ if ssh_ 'command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]'; t
   [ ! -s "$LOGS/selinux.txt" ] && pass "selinux: enforcing, no denials" || fail "selinux: $(wc -l < "$LOGS/selinux.txt") denials: $(head -1 "$LOGS/selinux.txt" | cut -c1-200)"
 fi
 ssh_ 'sudo journalctl --no-pager -u nsfw-guard -u tor-guard' > "$LOGS/guards-all-boots.txt" 2>&1 || true
-ssh_ 'sudo cat /var/lib/tsfw-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard' > "$LOGS/journal.txt" 2>&1 || true
+ssh_ 'sudo cat /var/lib/tsfw-kit/install-status; sudo journalctl -b --no-pager -u dns-guard -u dns-guard-tls -u dns-guard-upstream -u tor-guard -u egress-guard -u ExtensionGuard -u nsfw-guard -u tsfw-company-vpn' > "$LOGS/journal.txt" 2>&1 || true
 say "result: $FAILS failure(s)"
 exit $((FAILS > 0))

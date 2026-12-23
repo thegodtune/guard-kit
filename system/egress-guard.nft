@@ -17,6 +17,14 @@ table inet egress_guard {
   set doh6 { type ipv6_addr; elements = {
     2606:4700:4700::1111, 2606:4700:4700::1001, 2606:4700:4700::1112, 2606:4700:4700::1002,
     2001:4860:4860::8888, 2001:4860:4860::8844, 2620:fe::fe, 2620:fe::9 }; }
+  # VPNs started from the other end: a peer opening OpenVPN or WireGuard to
+  # this machine (the replies would otherwise go out as ordinary traffic).
+  chain in {
+    type filter hook input priority 0; policy accept;
+    ct state new udp length < 400 @ih,0,8 { 0x38, 0x50 } drop
+    meta l4proto tcp meta length < 600 @ih,0,16 14-399 @ih,16,8 { 0x38, 0x50 } drop
+    udp dport != @wg_ok udp length 156 @ih,0,32 0x01000000 drop
+  }
   chain out {
     type filter hook output priority 0; policy accept;
     meta l4proto { tcp, udp } th dport 53 ip  daddr != @dns_ok4 drop
@@ -33,7 +41,9 @@ table inet egress_guard {
     ct state new udp length < 400 @ih,0,8 { 0x38, 0x50 } drop
     # OpenVPN over TCP: a 2-byte length, then the client reset.
     meta l4proto tcp meta length < 600 @ih,0,16 14-399 @ih,16,8 { 0x38, 0x50 } drop
-    # WireGuard: its handshake initiation (type 1, 148 bytes).
+    # WireGuard: its handshake initiation (type 1, 148 bytes), and the
+    # response (type 2, 92 bytes) to one the other end started.
     udp sport != @wg_ok udp length 156 @ih,0,32 0x01000000 drop
+    udp sport != @wg_ok udp length 100 @ih,0,32 0x02000000 drop
   }
 }

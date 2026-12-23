@@ -67,14 +67,19 @@ def resolver():
     return "127.0.0.1"
 
 
-def dig(name, server):
+def dig(name, server, again=True):
     _, o = run(["dig", "+time=2", "+tries=2", f"@{server}", name, "A"])
+    # Once more after a moment: dns-guard may be switching between TLS and plain DNS.
+    if again and not ("status: NOERROR" in o or "status: NXDOMAIN" in o):
+        time.sleep(3)
+        return dig(name, server, again=False)
     status = "?"
     for l in o.splitlines():
         if "status:" in l:
             status = l.split("status:")[1].split(",")[0].strip()
-    _, short = run(["dig", "+short", "+time=2", "+tries=1", f"@{server}", name, "A"])
-    ips = [w for w in short.split() if w.replace(".", "").isdigit()]
+    # The addresses from the same answer (a second query could time out alone).
+    ips = [l.split()[-1] for l in o.splitlines()
+           if not l.startswith(";") and len(l.split()) >= 5 and l.split()[3] == "A"]
     return status, ips
 
 
@@ -119,6 +124,8 @@ def checks(cfg):
             wg_ok = None
         check("egress_guard: WireGuard only for Tailscale, where installed",
               wg_ok == [] or (wg_ok == [41641] and shutil.which("tailscaled") is not None), str(wg_ok))
+        _, chain_in = run(["nft", "list", "chain", "inet", "egress_guard", "in"])
+        check("egress_guard: VPNs started from outside blocked", len([l for l in chain_in.splitlines() if l.strip().endswith("drop")]) >= 3)
         check("egress_guard: its blocks are loaded (DNS, DoT, DoH, VPN ports)",
               len(drops) >= want_drops and len(vpn) >= 2, f"{len(drops)} of {want_drops} drop rules live")
         if cv is None:
