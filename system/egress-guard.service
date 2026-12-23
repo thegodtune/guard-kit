@@ -11,6 +11,9 @@ Conflicts=shutdown.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f /etc/egress-guard.nft
+# Only where Tailscale is installed: its WireGuard port, so its direct
+# connections work (elsewhere every WireGuard handshake is dropped).
+ExecStartPost=-/bin/sh -c 'command -v tailscaled >/dev/null 2>&1 && exec /usr/sbin/nft add element inet egress_guard wg_ok "{ 41641 }"'
 
 [Install]
 WantedBy=sysinit.target

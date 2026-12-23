@@ -92,6 +92,13 @@ exactly as you would, and then:
 - **AI agents' standing request** in place, locked, without losing anyone's own
   notes, and safe against symlink tricks.
 - **Social media** blocked exactly as chosen.
+- **VPNs nobody named**: real OpenVPN servers on TCP and UDP 443 and a
+  WireGuard server on another port must connect before the install and be
+  blocked after it, also from Tailscale's port (let through only once
+  Tailscale is installed).
+- **DNS over TLS**: dns-guard must ask Families over TLS; on a network that
+  blocks it, fall back to plain DNS to Families (adult sites still blocked),
+  then go back to TLS.
 - Then a **reboot**, everything again, and a **re-install** on the protected
   machine. Also: a fully **offline** install from the bundle, a **company
   laptop** with `--company-vpn` against a real OpenVPN server, an **upgrade** from
@@ -112,8 +119,8 @@ if something behaves differently on your machine, please open an issue.
 |---|---|
 | Browser policies | Chromium, Firefox (ESR on Debian) and Zen: BlockNSFW and Sieve force-installed, no private or guest windows, no VPN/proxy extensions, Tor/Tails sites blocked, the browser's own encrypted DNS locked off so it uses dns-guard. |
 | ExtensionGuard | Keeps those extensions installed and un-removable, and re-applies the policy if it's tampered with. |
-| dns-guard (`127.0.0.2`) | The DNS for every app: Cloudflare Families (blocks adult sites, forces Google/Bing SafeSearch) plus ~124,000 web proxies, VPN services, cloud browsers and encrypted-DNS services, subdomains included ([UT1](https://dsi.ut-capitole.fr/blacklists/) and [HaGeZi](https://github.com/hagezi/dns-blocklists) lists). Lists refresh daily. |
-| egress-guard | DNS can only leave the machine to the filtered servers; DNS-over-TLS and common VPN ports are blocked. Containers and VMs can't use other DNS either. Its one exception is a company VPN given at the first install ([below](#company-issued-machines-vpn)). |
+| dns-guard (`127.0.0.2`) | The DNS for every app: Cloudflare Families (blocks adult sites, forces Google/Bing SafeSearch) plus ~124,000 web proxies, VPN services, cloud browsers and encrypted-DNS services, subdomains included ([UT1](https://dsi.ut-capitole.fr/blacklists/) and [HaGeZi](https://github.com/hagezi/dns-blocklists) lists). Lists refresh daily. It asks Families over TLS (DNS-over-TLS, certificate checked), so no network, router or VPN tunnel in between can read or change the answers; on a network that blocks TLS DNS it asks Families' plain addresses instead, and goes back to TLS as soon as it can. |
+| egress-guard | DNS can only leave the machine to the filtered servers; DNS-over-TLS to anyone but Families and common VPN ports are blocked. OpenVPN and WireGuard are also stopped on any port, 443 included, by the shape of their first packets (Tailscale's WireGuard port is let through only on machines that have Tailscale). Containers and VMs can't use other DNS either. Its one exception is a company VPN given at the first install ([below](#company-issued-machines-vpn)). |
 | hosts blocklist | ~8,400 adult domains in `/etc/hosts`. |
 | tor-guard | Stops and removes Tor, Tor Browser, Tor bridges, and any browser that isn't one of the managed ones, however it got there (Flatpak, Snap, AppImage, tarball, renamed). Blocks Flathub browser and Tor apps, and drops traffic to every Tor relay. |
 | apt pin / dnf exclude / pacman hook | Brave, Chrome, Edge, Vivaldi, Opera, LibreWolf, Tor and similar can't be installed with apt, dnf or pacman, the AUR included (and tor-guard removes any installed another way). |
@@ -168,7 +175,9 @@ sudo ./install.sh --company-vpn vpn.example.com:1194/udp \
   A server on the kit's block lists (VPN services, proxies) is refused, and the
   names are looked up through dns-guard.
 - **Traffic through the tunnel stays filtered.** DNS still goes through
-  dns-guard and Cloudflare Families; the DNS server the VPN pushes is ignored.
+  dns-guard to Cloudflare Families, over TLS, so the company's network can't
+  change the answers even in a full tunnel; the DNS server the VPN pushes is
+  ignored.
   The company's DNS answers only `--company-domains`, and only dns-guard can
   ask it: no browser or other program can reach it on port 53.
 - **Checked.** tsfw-kit-check reports any accept rule in egress-guard that
@@ -182,6 +191,11 @@ filtered by this machine beyond DNS. That's for the company's network to
 filter. The internal domains are answered by the company's DNS, not filtered.
 And whoever runs the first install chooses the servers, which is why this is
 for machines a company sets up, never your own.
+
+VPNs that look exactly like ordinary HTTPS (OpenConnect, SSTP and some proxy
+tools) can't be told apart from web traffic by their packets. They're
+covered by dns-guard's VPN-service lists, the browser policies (no VPN or
+proxy extensions) and tor-guard (no unmanaged browsers), not by egress-guard.
 
 ## A wrongly blocked site
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=dns-guard: Cloudflare Families over TLS (unbound on 127.0.0.3)
+After=network-pre.target
+Before=dns-guard.service nss-lookup.target
+
+[Service]
+ExecStart=/usr/sbin/unbound -d -p -c /etc/dns-guard/unbound.conf
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
