@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tsfw-kit: block pornography on Linux, at every layer</title>
+<meta name="description" content="tsfw-kit blocks pornography on Linux at every layer: browsers, DNS, network, Tor and files on disk. Free and open source, for Debian, Ubuntu, Fedora and Arch.">
+<meta property="og:title" content="tsfw-kit">
+<meta property="og:description" content="Block pornography on Linux at every layer, in a way that takes real effort to undo. Free and open source.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7z' fill='%232f6f5e'/%3E%3Cpath d='m10.5 16 4 4 7-8' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --ink: #1d2320; --muted: #5b6661; --line: #e3e1da;
+  --accent: #2f6f5e; --accent-ink: #ffffff; --accent-soft: #e6f0ec; --code-bg: #f1efe9; --warn: #8a5a12;
+  --radius: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121614; --surface: #1a201d; --ink: #e8ece9; --muted: #a2aea8; --line: #2b3430;
+    --accent: #6cbfa6; --accent-ink: #0e1512; --accent-soft: #1f2e29; --code-bg: #0d110f; --warn: #e0b064;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121614; --surface: #1a201d; --ink: #e8ece9; --muted: #a2aea8; --line: #2b3430;
+  --accent: #6cbfa6; --accent-ink: #0e1512; --accent-soft: #1f2e29; --code-bg: #0d110f; --warn: #e0b064;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+}
+a { color: var(--accent); }
+.wrap { max-width: 920px; margin: 0 auto; padding: 0 16px; }
+header.top { border-bottom: 1px solid var(--line); }
+header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 14px; padding-bottom: 14px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; color: var(--ink); text-decoration: none; }
+.brand svg { width: 26px; height: 26px; }
+nav.links { display: flex; gap: 18px; flex-wrap: wrap; font-size: .95rem; }
+nav.links a { color: var(--muted); text-decoration: none; }
+nav.links a:hover { color: var(--ink); }
+.hero { padding: 64px 0 40px; }
+.hero h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.15; margin: 0 0 16px; letter-spacing: -.01em; }
+.hero p.lead { font-size: 1.2rem; color: var(--muted); max-width: 640px; margin: 0 0 28px; }
+.cta { display: flex; gap: 12px; flex-wrap: wrap; }
+.btn { display: inline-block; padding: 11px 20px; border-radius: 999px; font-weight: 600; text-decoration: none; border: 1px solid var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); }
+.btn.ghost { color: var(--accent); }
+.badges { margin-top: 22px; color: var(--muted); font-size: .92rem; }
+section { padding: 44px 0; border-top: 1px solid var(--line); }
+section h2 { font-size: 1.6rem; margin: 0 0 8px; }
+section > .wrap > p.sub { color: var(--muted); margin: 0 0 24px; max-width: 680px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
+.card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.card p { margin: 0; color: var(--muted); font-size: .97rem; }
+pre, code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: .9rem; }
+code { background: var(--code-bg); padding: 1px 6px; border-radius: 6px; }
+.codebox { position: relative; background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; margin: 12px 0 16px; }
+.codebox pre { margin: 0; padding: 14px 16px; padding-right: 76px; overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 8px; right: 8px; font: 600 .8rem system-ui, sans-serif; padding: 5px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; }
+.tab { font: 600 .95rem system-ui, sans-serif; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--muted); cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; margin-top: 14px; }
+.panel[hidden] { display: none; }
+.panel h3 { margin: 0 0 4px; }
+.panel .versions { color: var(--muted); margin: 0 0 8px; }
+.panel ul { margin: 8px 0 0; padding-left: 20px; }
+.panel li { margin: 4px 0; }
+.note { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 10px 10px 0; margin: 16px 0 0; }
+.layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.layer { display: flex; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+.layer .dot { flex: 0 0 10px; height: 10px; margin-top: 8px; border-radius: 50%; background: var(--accent); }
+.layer b { display: block; }
+.layer span { color: var(--muted); font-size: .95rem; }
+.two { display: grid; grid-template-columns: 1.1fr 1fr; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } nav.links { display: none; } .hero { padding-top: 40px; } }
+details { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 18px; margin: 10px 0; }
+details summary { cursor: pointer; font-weight: 600; }
+details p { color: var(--muted); margin: 10px 0 2px; }
+footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: .92rem; }
+footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7z" fill="var(--accent)"/><path d="m10.5 16 4 4 7-8" stroke="var(--accent-ink)" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      tsfw-kit
+    </a>
+    <nav class="links" aria-label="Sections">
+      <a href="#why">Why</a><a href="#what">What it does</a><a href="#install">Install</a><a href="#companies">For companies</a><a href="#faq">FAQ</a>
+      <a href="https://github.com/thegodtune/tsfw-kit">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <h1>Block pornography on Linux, at every layer.</h1>
+    <p class="lead">tsfw-kit closes the browser, the DNS, the network, Tor and the files on disk, and it's built so that switching it off takes real, deliberate effort. Free and open source.</p>
+    <div class="cta">
+      <a class="btn primary" href="#install">Install it</a>
+      <a class="btn ghost" href="https://github.com/thegodtune/tsfw-kit">View the source</a>
+    </div>
+    <p class="badges">Debian 12, 13, 14 · Ubuntu 22.04, 24.04, 26.04 · Fedora 44, 45 · Arch Linux · MIT licence</p>
+  </div>
+</div>
+
+<section id="why">
+  <div class="wrap">
+    <h2>Why it exists</h2>
+    <p class="sub">Most blockers stop working the moment someone tries a private window, another browser, a VPN or a different DNS server. The decision to stay away from pornography is made on a good day; the test comes on a bad one.</p>
+    <div class="grid">
+      <div class="card"><h3>For your own computer</h3><p>You've decided to quit, and you want that decision to hold in a weak moment, not just on good days. tsfw-kit makes the easy ways around it fail.</p></div>
+      <div class="card"><h3>For a computer you look after</h3><p>A child's laptop, or a family machine, set up with its user's knowledge. It works offline, and it keeps itself working after updates.</p></div>
+      <div class="card"><h3>For company machines</h3><p>Keep work laptops work-appropriate, set up once by IT, with an exception for the company's own VPN. <a href="#companies">More below.</a></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="what">
+  <div class="wrap">
+    <h2>What it does</h2>
+    <p class="sub">Each layer covers a way the others could be got around. Settings are locked, services restart themselves, and a self-check runs after every system update and once a day.</p>
+    <div class="layers">
+      <div class="layer"><i class="dot"></i><div><b>Browsers</b><span>Chromium, Firefox and Zen get enforced policies: the BlockNSFW and Sieve extensions, no private or guest windows, no VPN or proxy extensions.</span></div></div>
+      <div class="layer"><i class="dot"></i><div><b>DNS</b><span>Every app uses Cloudflare's family filter (adult sites blocked, SafeSearch forced) plus about 124,000 web proxies, VPN services and cloud browsers.</span></div></div>
+      <div class="layer"><i class="dot"></i><div><b>Network</b><span>DNS can't leave the machine to other servers, encrypted DNS to unfiltered resolvers is blocked, and so are common VPN ports. Containers and VMs too.</span></div></div>
+      <div class="layer"><i class="dot"></i><div><b>Tor and other browsers</b><span>Tor, Tor Browser and browsers the policies can't manage are stopped and removed, however they got there, and Tor relays are unreachable.</span></div></div>
+      <div class="layer"><i class="dot"></i><div><b>Files on disk</b><span>Every video is checked by an offline classifier on the machine itself. Explicit ones are blocked and deleted. Nothing is uploaded.</span></div></div>
+      <div class="layer"><i class="dot"></i><div><b>Packages</b><span>Unfiltered browsers and Tor can't be installed with apt, dnf or pacman (the AUR included).</span></div></div>
+      <div class="layer"><i class="dot"></i><div><b>AI assistants</b><span>Coding agents like Claude Code, Codex and Gemini CLI get a locked standing request to decline helping get around the blocks.</span></div></div>
+      <div class="layer"><i class="dot"></i><div><b>Keeps itself working</b><span>A self-check after every update and daily, with a desktop notification if anything changed. There's no uninstaller, on purpose.</span></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Install</h2>
+    <p class="sub">One command on every supported system. It downloads the latest release, checks it against the published checksums, explains what it will do, and asks you to type <code>YES</code> before changing anything.</p>
+    <div class="codebox"><pre id="cmd-main">curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.sh -o get.sh
+sudo bash get.sh</pre><button class="copy" data-copy="cmd-main">Copy</button></div>
+
+    <p style="margin:22px 0 0;color:var(--muted)">What to expect on each system:</p>
+    <div class="tabs" role="tablist" aria-label="Operating system">
+      <button class="tab" role="tab" aria-selected="true" aria-controls="p-debian" id="t-debian">Debian</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-ubuntu" id="t-ubuntu">Ubuntu</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-fedora" id="t-fedora">Fedora</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-arch" id="t-arch">Arch Linux</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-offline" id="t-offline">Offline</button>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-debian" aria-labelledby="t-debian">
+      <h3>Debian</h3>
+      <p class="versions">12 (bookworm), 13 (trixie), 14 (forky)</p>
+      <div class="codebox"><pre id="cmd-debian">curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.sh -o get.sh
+sudo bash get.sh</pre><button class="copy" data-copy="cmd-debian">Copy</button></div>
+      <ul>
+        <li>Packages come with apt. If there's no browser yet, Firefox ESR is installed.</li>
+        <li>An offline bundle is available, so it can be installed with no internet at all (see <em>Offline</em>).</li>
+      </ul>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-ubuntu" aria-labelledby="t-ubuntu" hidden>
+      <h3>Ubuntu</h3>
+      <p class="versions">22.04, 24.04 and 26.04 LTS</p>
+      <div class="codebox"><pre id="cmd-ubuntu">curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.sh -o get.sh
+sudo bash get.sh</pre><button class="copy" data-copy="cmd-ubuntu">Copy</button></div>
+      <ul>
+        <li>Ubuntu's Firefox and Chromium are snaps: they get the policies and are kept (only from the Snap Store; a sideloaded copy is removed).</li>
+        <li>An offline bundle is available. A snap can't go in a bundle, so a machine with no Firefox needs a connection to get it.</li>
+      </ul>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-fedora" aria-labelledby="t-fedora" hidden>
+      <h3>Fedora</h3>
+      <p class="versions">44 and 45</p>
+      <div class="codebox"><pre id="cmd-fedora">curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.sh -o get.sh
+sudo bash get.sh</pre><button class="copy" data-copy="cmd-fedora">Copy</button></div>
+      <ul>
+        <li>Packages come with dnf. SELinux stays enforcing.</li>
+        <li>The installer enables RPM Fusion Free for a full ffmpeg: Fedora's own build can't read most phone and downloaded videos, so they'd go unchecked.</li>
+        <li>An offline bundle is available.</li>
+      </ul>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-arch" aria-labelledby="t-arch" hidden>
+      <h3>Arch Linux</h3>
+      <p class="versions">rolling</p>
+      <div class="codebox"><pre id="cmd-arch">curl -fsSL https://github.com/thegodtune/tsfw-kit/releases/latest/download/get.sh -o get.sh
+sudo bash get.sh</pre><button class="copy" data-copy="cmd-arch">Copy</button></div>
+      <ul>
+        <li>Packages come with pacman, and the AUR is covered by the package block too.</li>
+        <li>Needs a connection to install (no offline bundle: Arch doesn't support installing packages older or newer than the rest of the system). Once installed, everything works offline.</li>
+        <li>If the package lists are out of date, the installer updates the system first (<code>pacman -Syu</code>). If that updates the kernel, restart and run it again.</li>
+      </ul>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-offline" aria-labelledby="t-offline" hidden>
+      <h3>Offline (Debian, Ubuntu, Fedora)</h3>
+      <p class="versions">For a machine with no internet: carry the files over on a USB drive.</p>
+      <ul>
+        <li>From the <a href="https://github.com/thegodtune/tsfw-kit/releases/latest">latest release</a>: <code>tsfw-kit.tar.gz</code> and <code>SHA256SUMS</code>.</li>
+        <li>From the <a href="https://github.com/thegodtune/tsfw-kit/releases/tag/bundles-3">bundles release</a>: the bundle for your system, e.g. <code>tsfw-kit-bundle-debian13-amd64.tar</code>.</li>
+      </ul>
+      <div class="codebox"><pre id="cmd-offline">sha256sum -c --ignore-missing SHA256SUMS
+mkdir tsfw-kit &amp;&amp; tar -xzf tsfw-kit.tar.gz -C tsfw-kit
+mkdir bundle &amp;&amp; tar -xf tsfw-kit-bundle-debian13-amd64.tar -C bundle
+sudo tsfw-kit/install.sh --bundle bundle</pre><button class="copy" data-copy="cmd-offline">Copy</button></div>
+    </div>
+
+    <div class="note">
+      <b>Before you start:</b> run it as a normal user with <code>sudo</code> on an amd64 machine (other architectures work without the extension guard). It's safe to run again: a re-run keeps every earlier choice and only ever adds to it. During the install you'll be asked which social media sites that allow adult content to block, and for a password that someone you trust can keep.
+    </div>
+  </div>
+</section>
+
+<section id="companies">
+  <div class="wrap two">
+    <div>
+      <h2>For companies</h2>
+      <p>A work laptop is the company's responsibility. Explicit material on it is a harassment and legal risk, and it reflects on everyone who shares the network and the office. Content filters at the office firewall stop working the moment a laptop goes home or a VPN is turned on.</p>
+      <p>tsfw-kit filters on the laptop itself, so it holds on any network: at home, in a hotel, on a phone hotspot. IT installs it once while setting the machine up, and it keeps itself in place through system updates.</p>
+      <p>Most companies need staff on a VPN. VPNs are the easiest way around a filter, so tsfw-kit blocks them, with one narrow exception that only IT can set up: OpenVPN to the company's own servers, named at the first install. Traffic through the tunnel stays filtered.</p>
+    </div>
+    <div>
+      <div class="card" style="margin-top:6px">
+        <h3>Setting up a company laptop</h3>
+        <div class="codebox"><pre id="cmd-company">sudo bash get.sh --yes \
+  --company-vpn vpn.example.com:1194/udp \
+  --company-dns 10.0.0.53 \
+  --company-domains corp.example.com</pre><button class="copy" data-copy="cmd-company">Copy</button></div>
+        <ul style="margin:0;padding-left:20px;color:var(--muted)">
+          <li>Only the named servers, ports and protocols.</li>
+          <li>Only at the first install: a later run can't add one.</li>
+          <li>Internal names go to the company's DNS; everything else stays filtered.</li>
+          <li>The self-check reports any other exception.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <h2>Questions</h2>
+    <details><summary>How do I uninstall it?</summary><p>There's no uninstaller, on purpose: the whole point is that switching it off in a weak moment is slow and deliberate. Everything it does is documented in the README, so a determined administrator can still undo it by hand.</p></details>
+    <details><summary>Does it send anything about me anywhere?</summary><p>No. Videos are checked on the machine itself, offline. The only outside service it uses is Cloudflare's family DNS filter, which sees the names of sites the computer looks up, like any DNS server.</p></details>
+    <details><summary>Will it break normal browsing?</summary><p>Normal sites load as usual, and Google and Bing results are kept to SafeSearch. Sites that relay other sites (web proxies, cloud browsers) and VPN services are blocked, along with adult sites. Social media is blocked only if you choose to block it.</p></details>
+    <details><summary>Does it work without internet?</summary><p>Yes. Once installed, every layer works offline, and the block lists refresh by themselves whenever the machine is online. On Debian, Ubuntu and Fedora it can even be installed offline from a bundle.</p></details>
+    <details><summary>How is it tested?</summary><p>Every change runs in real virtual machines on every supported system: a full install, real browsers loading real sites, a desktop session, a reboot and a re-install. A release isn't published until it passes.</p></details>
+    <details><summary>Is it free?</summary><p>Yes, MIT-licensed. The source, issues and releases are on <a href="https://github.com/thegodtune/tsfw-kit">GitHub</a>.</p></details>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>tsfw-kit: "totally safe for work". MIT licence.</span>
+    <span><a href="https://github.com/thegodtune/tsfw-kit">Source</a> · <a href="https://github.com/thegodtune/tsfw-kit/releases/latest">Latest release</a> · <a href="https://github.com/thegodtune/tsfw-kit/issues">Report an issue</a></span>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll('.tab').forEach(function (tab) {
+  tab.addEventListener('click', function () {
+    document.querySelectorAll('.tab').forEach(function (t) {
+      var on = t === tab;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    });
+  });
+});
+document.querySelectorAll('.copy').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var text = document.getElementById(b.dataset.copy).innerText;
+    var done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); };
+    if (navigator.clipboard) { navigator.clipboard.writeText(text).then(done, function () {}); }
+  });
+});
+</script>
+</body>
+</html>
