@@ -100,7 +100,7 @@ case $v in
   *) desktop='apt-get install -y -qq xvfb libgtk-3-0t64 libasound2t64 libdbus-glib-1-2 libx11-xcb1 >/dev/null 2>&1 || apt-get install -y -qq xvfb libgtk-3-0 libasound2 libdbus-glib-1-2 libx11-xcb1 >/dev/null' ;;
 esac
 desktop="$desktop
-mkdir -p /home/tester/apps && curl -fsSL \"https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US\" -o /tmp/ff.tar.xz && tar -xf /tmp/ff.tar.xz -C /home/tester/apps && chown -R tester: /home/tester/apps"
+mkdir -p /home/tester/apps && curl -fsSL --retry 5 --retry-all-errors \"https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US\" -o /tmp/ff.tar.xz && tar -xf /tmp/ff.tar.xz -C /home/tester/apps && chown -R tester: /home/tester/apps"
 
 case $sc in
   networkmanager) case $v in fedora-*) pkgs="$pkgs NetworkManager" ;; arch) pkgs="$pkgs networkmanager" ;; *) pkgs="$pkgs network-manager" ;; esac ;;
@@ -205,6 +205,7 @@ refused() {
 }
 # company_checks PHASE: with the VPN up, through a full tunnel.
 company_checks() {
+  ssh_ 'uname -r; systemctl is-active egress-guard tsfw-company-vpn.timer; sudo nft list chain inet egress_guard out; sudo nft list set inet egress_guard company_vpn4; sudo nft list tables' > "$LOGS/nft-$1.txt" 2>&1 || true
   vpn_up corp-tcp && fail "VPN: the named host over TCP (not named) connected ($1)" || pass "VPN: the named host over TCP is blocked ($1)"
   vpn_up rogue-udp && fail "VPN: a server nobody named connected ($1)" || pass "VPN: a server nobody named is blocked ($1)"
   if ! ssh_ "sudo nmcli --wait 60 connection up corp-udp" >> "$LOGS/vpn-corp-udp.txt" 2>&1; then
@@ -218,7 +219,8 @@ company_checks() {
   a=$(ssh_ 'getent ahostsv4 example.com | head -1 | cut -d" " -f1' || true)
   [ -n "$a" ] && [ "$a" != 203.0.113.7 ] && pass "DNS: other names don't go to the company's DNS ($1)" || fail "DNS: example.com gave '$a' ($1)"
   a=$(ssh_ 'getent ahostsv4 pornhub.com | head -1 | cut -d" " -f1' || true)
-  [ "$a" = 0.0.0.0 ] && pass "DNS: adult sites still blocked through the tunnel ($1)" || fail "DNS: pornhub.com gave '$a' through the tunnel ($1)"
+  # (0.0.0.0 from dns-guard; no address at all where systemd-resolved drops that answer)
+  { [ "$a" = 0.0.0.0 ] || [ -z "$a" ]; } && pass "DNS: adult sites still blocked through the tunnel ($1)" || fail "DNS: pornhub.com gave '$a' through the tunnel ($1)"
   ssh_ 'dig +time=3 +tries=1 blockaway.net A | grep -q "status: NXDOMAIN"' && pass "DNS: proxy sites still blocked through the tunnel ($1)" || fail "DNS: proxy site resolves through the tunnel ($1)"
   ssh_ '! resolvectl dns 2>/dev/null | grep -q 10.8.0.1 && ! grep -q 10.8.0.1 /etc/resolv.conf' \
     && pass "DNS: the VPN's pushed DNS is ignored ($1)" || fail "DNS: the VPN's pushed DNS is in use: $(ssh_ 'resolvectl dns' | tr '\n' ' ' | cut -c1-150) ($1)"
@@ -248,6 +250,12 @@ fi
 say "boot ($sc)"
 boot
 for i in $(seq 1 120); do ssh_ test -f /var/lib/cloud/ready-for-test && break; sleep 5; done
+# Preparing it updated the kernel (Arch): restart into it, as a person would.
+if ! ssh_ '[ -d /usr/lib/modules/$(uname -r) ]'; then
+  say "restart into the updated kernel"
+  ssh_ 'sudo systemctl reboot' || true
+  sleep 15; wait_ssh
+fi
 [ "$sc" = company-vpn ] && ssh_ 'nmcli general; nmcli device' > "$LOGS/nm-devices.txt" 2>&1 || true
 ssh_ 'cat /etc/os-release | grep PRETTY; python3 -V; readlink -f /etc/resolv.conf; systemctl is-active NetworkManager systemd-resolved 2>/dev/null | tr "\n" " "' | tee "$LOGS/vm-info.txt"
 
@@ -416,6 +424,9 @@ desktop_checks() {
   ssh_ 'pgrep -u tester -f "chromium|chrome" >/dev/null' && pass "desktop: Chromium window stays open" || fail "desktop: Chromium window was closed"
   ssh_ 'pgrep -u tester -f firefox >/dev/null' && pass "desktop: Firefox window stays open" || fail "desktop: Firefox window was closed"
   ssh_ 'pkill -u tester -f "chromium|chrome|firefox"; sleep 3' || true
+  # (Downloaded while the VM was prepared; again now if that failed.)
+  ssh_ '[ -x ~/apps/firefox/firefox ] || { mkdir -p ~/apps && curl -fsSL --retry 5 --retry-all-errors "https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US" -o /tmp/ff.tar.xz && tar -xf /tmp/ff.tar.xz -C ~/apps; }' \
+    || echo "  (test setup: Firefox from mozilla.org couldn't be downloaded)"
   ssh_ '[ -x ~/apps/firefox/firefox ] && { DISPLAY=:99 setsid nohup ~/apps/firefox/firefox --no-remote about:blank >/dev/null 2>&1 < /dev/null & sleep 30; }' || true
   ssh_ 'pgrep -u tester -af "apps/firefo[x]"; ls -la ~/apps 2>&1; sudo journalctl -u tor-guard --no-pager | grep "apps/firefox"' > "$LOGS/desktop-unmanaged.txt" 2>&1 || true
   ssh_ 'sudo journalctl -u tor-guard --no-pager | grep -qE "blocked pid [0-9]+ /home/tester/apps/firefox/firefox(-bin)?: unmanaged browser"' \
